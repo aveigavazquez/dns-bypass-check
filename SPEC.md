@@ -70,4 +70,10 @@ Summary: 2 open, 0 warning, 4 OK, 1 skipped.
 
 ## Status
 
-Check 1 is implemented; the rest follow in the order 4, 5, 6, 2, 3, 7.
+Checks 1, 4 and 5 are implemented; the rest follow in the order 6, 2, 3, 7.
+
+Check 4 asks each public resolver for `pi.hole`, a name only Pi-hole answers
+with an address: an answer with records means the network redirects port 53
+to Pi-hole, which counts as OK. A resolver this machine has no route to (for
+example IPv6 on an IPv4-only host) is reported as not tested, while an ICMP
+unreachable from a router on the way counts as blocked.

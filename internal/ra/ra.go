@@ -45,9 +45,20 @@ type Advert struct {
 // advertisements, which are collected too. Duplicates from the same router
 // are merged.
 func Collect(ctx context.Context, ifi *net.Interface, wait time.Duration) ([]Advert, error) {
+	// Right after an interface comes up its link-local address is still
+	// tentative (duplicate address detection, about a second) and can't be
+	// bound: retry for a while, then fall back to only listening.
 	conn, _, err := ndp.Listen(ifi, ndp.LinkLocal)
+	for retry := time.Now().Add(3 * time.Second); err != nil && time.Now().Before(retry); {
+		time.Sleep(250 * time.Millisecond)
+		conn, _, err = ndp.Listen(ifi, ndp.LinkLocal)
+	}
+	solicit := err == nil
 	if err != nil {
-		return nil, err
+		conn, _, err = ndp.Listen(ifi, ndp.Unspecified)
+		if err != nil {
+			return nil, err
+		}
 	}
 	defer conn.Close()
 
@@ -58,15 +69,19 @@ func Collect(ctx context.Context, ifi *net.Interface, wait time.Duration) ([]Adv
 		return nil, fmt.Errorf("setting ICMPv6 filter: %w", err)
 	}
 
-	rs := &ndp.RouterSolicitation{}
-	if len(ifi.HardwareAddr) > 0 {
-		rs.Options = []ndp.Option{&ndp.LinkLayerAddress{
-			Direction: ndp.Source,
-			Addr:      ifi.HardwareAddr,
-		}}
-	}
-	if err := conn.WriteTo(rs, nil, allRouters); err != nil {
-		return nil, fmt.Errorf("sending router solicitation: %w", err)
+	// Without a usable source address only unsolicited advertisements, which
+	// routers send every few seconds to minutes, can be collected.
+	if solicit {
+		rs := &ndp.RouterSolicitation{}
+		if len(ifi.HardwareAddr) > 0 {
+			rs.Options = []ndp.Option{&ndp.LinkLayerAddress{
+				Direction: ndp.Source,
+				Addr:      ifi.HardwareAddr,
+			}}
+		}
+		if err := conn.WriteTo(rs, nil, allRouters); err != nil {
+			return nil, fmt.Errorf("sending router solicitation: %w", err)
+		}
 	}
 
 	deadline := time.Now().Add(wait)

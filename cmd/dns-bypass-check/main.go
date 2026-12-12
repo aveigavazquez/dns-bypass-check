@@ -11,8 +11,10 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/aveigavazquez/dns-bypass-check/internal/egress"
 	"github.com/aveigavazquez/dns-bypass-check/internal/ra"
 	"github.com/aveigavazquez/dns-bypass-check/internal/report"
 )
@@ -34,6 +36,7 @@ func run() int {
 		ifaceName = flag.String("iface", "", "network interface to check (default: the one with the default route)")
 		piholeArg = flag.String("pihole", "", "comma-separated addresses Pi-hole answers on (default: this machine's addresses)")
 		wait      = flag.Duration("wait", 4*time.Second, "how long to listen for IPv6 Router Advertisements")
+		timeout   = flag.Duration("timeout", 3*time.Second, "how long to wait for each public DNS resolver")
 		asJSON    = flag.Bool("json", false, "print the results as JSON")
 		showVer   = flag.Bool("version", false, "print the version and exit")
 	)
@@ -55,7 +58,26 @@ func run() int {
 	}
 
 	ctx := context.Background()
-	results := []report.Result{checkRA(ctx, ifi, pihole, *wait)}
+	onHost := egress.IsLocal(pihole)
+	checks := []func() report.Result{
+		func() report.Result { return checkRA(ctx, ifi, pihole, *wait) },
+		func() report.Result {
+			return egress.EvaluatePlain(egress.ProbePlain(ctx, egress.Resolvers, *timeout), onHost)
+		},
+		func() report.Result {
+			return egress.EvaluateTLS(egress.ProbeTLS(ctx, egress.Resolvers, *timeout), onHost)
+		},
+	}
+	results := make([]report.Result, len(checks))
+	var wg sync.WaitGroup
+	for i, c := range checks {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i] = c()
+		}()
+	}
+	wg.Wait()
 
 	if *asJSON {
 		err = report.WriteJSON(os.Stdout, results)
