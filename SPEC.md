@@ -1,71 +1,78 @@
-# dns-bypass-check — especificación de la v0.1
+# dns-bypass-check — v0.1 specification
 
-Nombre provisional. Herramienta de línea de comandos que se ejecuta en un equipo
-de la red local (normalmente el mismo donde corre Pi-hole) y responde a una
-pregunta: **¿pueden los dispositivos de esta red resolver nombres sin pasar por
-Pi-hole?** Para cada camino abierto dice cómo cerrarlo.
+Working name. A command-line tool that runs on a machine on the local network
+(usually the one running Pi-hole) and answers one question: **can the devices
+on this network resolve names without going through Pi-hole?** For each way
+around it, the tool explains how to close it.
 
-## Principios
+## Principles
 
-- **Solo lectura.** No cambia nada en la red, en el router ni en Pi-hole.
-- **Un binario sin dependencias** para linux/amd64, arm64 y armv7 (Raspberry Pi).
-- **Inofensiva para la red.** Pocos paquetes, sin barridos de puertos ni escaneo
-  de dispositivos.
-- **Cada fallo trae su arreglo**, explicado para alguien que no es de redes.
-- Salida legible por defecto y `--json` para automatizar. Código de salida
-  distinto de 0 si hay algún camino abierto.
+- **Read-only.** It never changes the network, the router or Pi-hole.
+- **A single binary with no dependencies** for linux/amd64, arm64 and armv7
+  (Raspberry Pi).
+- **Harmless to the network.** A handful of packets; no port sweeps and no
+  device scanning.
+- **Every finding comes with its fix**, explained for someone who is not a
+  network engineer.
+- Human-readable output by default and `--json` for automation. Non-zero exit
+  code when any way around Pi-hole is open.
 
-## Entrada
+## Input
 
-- `--pihole <ip>[,<ip6>...]`: direcciones de Pi-hole. Si no se da, se usan las de
-  la propia máquina.
-- `--api <url>` y `--password <app password>` (opcionales): habilitan el chequeo 7.
-- `--iface <nombre>`: interfaz por la que hacer los chequeos de IPv6 y DHCP.
+- `--pihole <ip>[,<ip6>...]`: Pi-hole's addresses. Defaults to the addresses of
+  the checked interface on this machine.
+- `--api <url>` and `--password <app password>` (optional): enable check 7.
+- `--iface <name>`: interface to run the IPv6 and DHCP checks on. Defaults to
+  the one carrying the default route.
 
-## Chequeos de la v0.1
+## v0.1 checks
 
-| # | Chequeo | Cómo | Falla si | Privilegios |
+| # | Check | How | Fails when | Privileges |
 |---|---|---|---|---|
-| 1 | DNS anunciado por IPv6 (RA/RDNSS) | Envía un Router Solicitation y recoge los Router Advertisement durante unos segundos; lee la opción RDNSS y los flags M/O | Algún RDNSS no es una dirección de Pi-hole | CAP_NET_RAW |
-| 2 | DNS por DHCPv6 | Si el RA lleva M u O: Information-Request y opción 23 | Algún servidor DNS no es Pi-hole | CAP_NET_RAW |
-| 3 | DNS por DHCPv4 | DHCPDISCOVER sin pedir dirección; lee la opción 6 de cada OFFER (detecta también un segundo servidor DHCP) | Algún DNS no es Pi-hole | CAP_NET_RAW |
-| 4 | Salida a DNS externos (puerto 53) | Consulta un nombre de prueba a 1.1.1.1, 8.8.8.8 y 9.9.9.9 (y sus IPv6) por UDP y TCP | Alguno responde: un dispositivo con DNS fijo se salta Pi-hole | No |
-| 5 | DNS cifrado DoT (puerto 853) | Handshake TLS con 1.1.1.1:853 y dns.google:853 | El handshake completa | No |
-| 6 | DNS cifrado DoH y dominios "canario" | Pide a Pi-hole `use-application-dns.net` (canario de Firefox), `mask.icloud.com` y `mask-h2.icloud.com` (iCloud Private Relay) | Pi-hole los resuelve con normalidad: Firefox y los dispositivos Apple pueden activar su DNS propio | No |
-| 7 | Pi-hole ve las consultas (opcional) | Consulta un nombre único a través de Pi-hole y comprueba con la API v6 que aparece en el registro | No aparece | No |
+| 1 | DNS advertised over IPv6 (RA/RDNSS) | Sends a Router Solicitation and collects Router Advertisements for a few seconds; reads the RDNSS option and the M/O flags | Any RDNSS server is not a Pi-hole address | CAP_NET_RAW |
+| 2 | DNS over DHCPv6 | If an RA carries M or O: Information-Request and option 23 | Any DNS server is not Pi-hole | CAP_NET_RAW |
+| 3 | DNS over DHCPv4 | DHCPDISCOVER without requesting an address; reads option 6 from every OFFER (also spots a second DHCP server) | Any DNS server is not Pi-hole | CAP_NET_RAW |
+| 4 | Outbound plain DNS (port 53) | Queries a test name at 1.1.1.1, 8.8.8.8 and 9.9.9.9 (and their IPv6 addresses) over UDP and TCP | Any of them answers: a device with hardcoded DNS bypasses Pi-hole | No |
+| 5 | Encrypted DNS over TLS (port 853) | TLS handshake with 1.1.1.1:853 and dns.google:853 | The handshake completes | No |
+| 6 | DNS over HTTPS and canary domains | Asks Pi-hole for `use-application-dns.net` (Firefox's canary), `mask.icloud.com` and `mask-h2.icloud.com` (iCloud Private Relay) | Pi-hole resolves them normally: Firefox and Apple devices may switch to their own DNS | No |
+| 7 | Pi-hole sees the queries (optional) | Sends a unique name through Pi-hole and checks with the v6 API that it shows up in the query log | It doesn't show up | No |
 
-Resultado de cada chequeo: `OK`, `ABIERTO` (camino de bypass), `AVISO` o `NO
-COMPROBADO` (falta de privilegios o no aplica, por ejemplo una red sin IPv6).
+Each check ends as `OK`, `OPEN` (a way around Pi-hole), `WARN` or `SKIPPED`
+(missing privileges or not applicable, for example a network without IPv6).
 
-## Fuera de la v0.1
+## Out of scope for v0.1
 
-- Revisar dispositivo por dispositivo (la herramienta mira la red, no cada cliente).
-- Bloquear o redirigir nada; como mucho, explicar cómo hacerlo.
-- AdGuard Home y otros filtros (posible v0.2: los chequeos 1-6 no dependen de Pi-hole).
-- Windows y macOS.
-- Configurar routers automáticamente.
+- Checking device by device (the tool looks at the network, not at each client).
+- Blocking or redirecting anything; at most, explaining how to.
+- AdGuard Home and other filters (possible v0.2: checks 1–6 don't depend on
+  Pi-hole).
+- Windows and macOS.
+- Configuring routers automatically.
 
-## Ejemplo de salida
+## Example output
 
 ```
-dns-bypass-check 0.1.0 — Pi-hole: 192.168.1.145, fd00::145
+dns-bypass-check 0.1.0 - interface eth0 - Pi-hole: 192.168.1.145, fd00::145
 
-[ABIERTO] 1 DNS anunciado por IPv6
-         El router (fe80::1) anuncia como DNS 2a01:xxxx::1, que no es Pi-hole.
-         Los móviles Android usan ese DNS y se saltan Pi-hole.
-         Arreglo: en el router, desactiva el anuncio de DNS por RA o pon la
-         dirección IPv6 de Pi-hole. (Guía: ZTE, Fritz!Box, OpenWrt...)
-[OK]      3 DNS por DHCPv4: todos los servidores reparten 192.168.1.145
-[ABIERTO] 4 Salida a DNS externos: 8.8.8.8 responde por UDP/53
-         ...
-Resumen: 2 caminos abiertos, 4 OK, 1 no comprobado.
+[OPEN]    1  DNS advertised over IPv6 (Router Advertisements)
+            Devices that use IPv6 (every Android phone, most others) get a DNS server that is not Pi-hole.
+            - router fe80::1 advertises 2001:db8::53, which is not Pi-hole
+            Fix: In the router's IPv6 / LAN settings, stop announcing a DNS server ...
+
+[OK]      3  DNS over DHCPv4
+            Every DHCP server hands out 192.168.1.145.
+
+[OPEN]    4  Outbound plain DNS (port 53)
+            ...
+
+Summary: 2 open, 0 warning, 4 OK, 1 skipped.
 ```
 
-## Implementación
+## Implementation
 
-- Go, con `github.com/miekg/dns` (DNS), `golang.org/x/net/icmp` + `ipv6` (RA) y
-  `github.com/insomniacslk/dhcp` (DHCPv4/DHCPv6).
-- Banco de pruebas: la red de casa, que ya tiene el caso real del chequeo 1
-  (router ZTE con IPv6 de Digi; ver la nota del Pi-hole secundario), y una red
-  aislada en el Proxmox con un `radvd` que anuncie un DNS ajeno.
-- Primer chequeo a implementar: el 1.
+- Go, using `github.com/mdlayher/ndp` (Router Advertisements),
+  `github.com/miekg/dns` (DNS) and `github.com/insomniacslk/dhcp`
+  (DHCPv4/DHCPv6).
+- Test bench: a real home network, plus an isolated network namespace with
+  `radvd` announcing a foreign DNS server (and, for the DHCP checks, `dnsmasq`).
+- Check 1 is implemented; the rest follow in the order 4, 5, 6, 2, 3, 7.
