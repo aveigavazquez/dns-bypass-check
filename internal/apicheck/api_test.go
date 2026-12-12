@@ -98,7 +98,13 @@ func TestRun(t *testing.T) {
 		})
 	}
 
-	got := Run(context.Background(), Config{}, nil)
+	// Nothing listens on this port: the result explains what to look at.
+	got := Run(context.Background(), Config{URL: "http://127.0.0.1:1/api", Timeout: time.Second}, nil)
+	if got.Status != report.Skipped || len(got.Details) == 0 || !strings.Contains(got.Details[0], "firewall") {
+		t.Errorf("unreachable API: got %+v", got)
+	}
+
+	got = Run(context.Background(), Config{}, nil)
 	if got.Status != report.Skipped {
 		t.Errorf("no -api: status %s, want SKIPPED", got.Status)
 	}

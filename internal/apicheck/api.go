@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/aveigavazquez/dns-bypass-check/internal/report"
@@ -55,6 +56,10 @@ func Run(ctx context.Context, cfg Config, lookup func(context.Context, string) e
 	if err := c.login(ctx, cfg.Password); err != nil {
 		res.Status = report.Skipped
 		res.Summary = "Could not log in to the Pi-hole API: " + err.Error()
+		var netErr net.Error
+		if errors.As(err, &netErr) || errors.Is(err, syscall.ECONNREFUSED) {
+			res.Details = []string{"the API did not answer: check the URL and port (Pi-hole's webserver.port), and whether a firewall on the Pi-hole host only allows the API locally; if so, run the tool on the Pi-hole host with -api http://127.0.0.1:<port>/api"}
+		}
 		return res
 	}
 	defer c.logout()
