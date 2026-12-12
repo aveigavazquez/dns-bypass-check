@@ -3,9 +3,8 @@
 Finds the ways devices on your network can resolve names **without going
 through Pi-hole**, and tells you how to close each one.
 
-> Work in progress. Checks 1 (DNS advertised over IPv6), 4 (outbound plain
-> DNS) and 5 (DNS over TLS) work; the rest of the checks in
-> [SPEC.md](SPEC.md) are coming.
+> Early version: all seven checks in [SPEC.md](SPEC.md) work, but it has only
+> been tested on a few networks. Reports of wrong results are welcome.
 
 ## Usage
 
@@ -14,7 +13,11 @@ Run it on the Pi-hole host (or pass Pi-hole's addresses with `-pihole`):
 ```
 sudo ./dns-bypass-check
 sudo ./dns-bypass-check -pihole 192.168.1.2,fd00::2 -json
+sudo DNS_BYPASS_CHECK_PASSWORD='app password' ./dns-bypass-check -api http://pi.hole/api
 ```
+
+If you run two Pi-holes, list both with `-pihole`, or the second one is
+reported as a foreign DNS server.
 
 Root (or `CAP_NET_RAW`) is needed to listen for IPv6 Router Advertisements;
 the other checks run as any user. Run it from a regular device too if your

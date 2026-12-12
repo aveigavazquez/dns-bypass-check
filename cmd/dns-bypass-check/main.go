@@ -14,6 +14,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aveigavazquez/dns-bypass-check/internal/apicheck"
+	"github.com/aveigavazquez/dns-bypass-check/internal/canary"
+	"github.com/aveigavazquez/dns-bypass-check/internal/dhcpcheck"
 	"github.com/aveigavazquez/dns-bypass-check/internal/egress"
 	"github.com/aveigavazquez/dns-bypass-check/internal/ra"
 	"github.com/aveigavazquez/dns-bypass-check/internal/report"
@@ -33,12 +36,15 @@ func main() {
 
 func run() int {
 	var (
-		ifaceName = flag.String("iface", "", "network interface to check (default: the one with the default route)")
-		piholeArg = flag.String("pihole", "", "comma-separated addresses Pi-hole answers on (default: this machine's addresses)")
-		wait      = flag.Duration("wait", 4*time.Second, "how long to listen for IPv6 Router Advertisements")
-		timeout   = flag.Duration("timeout", 3*time.Second, "how long to wait for each public DNS resolver")
-		asJSON    = flag.Bool("json", false, "print the results as JSON")
-		showVer   = flag.Bool("version", false, "print the version and exit")
+		ifaceName   = flag.String("iface", "", "network interface to check (default: the one with the default route)")
+		piholeArg   = flag.String("pihole", "", "comma-separated addresses Pi-hole answers on (default: the interface's addresses)")
+		wait        = flag.Duration("wait", 4*time.Second, "how long to listen for Router Advertisements and DHCP answers")
+		timeout     = flag.Duration("timeout", 3*time.Second, "how long to wait for each DNS server and the API")
+		apiURL      = flag.String("api", "", "Pi-hole API URL, e.g. http://pi.hole/api (enables check 7)")
+		apiPassFile = flag.String("api-password-file", "", "file holding a Pi-hole app password (or set "+passwordEnv+")")
+		apiInsecure = flag.Bool("api-insecure", false, "don't verify the API's TLS certificate")
+		asJSON      = flag.Bool("json", false, "print the results as JSON")
+		showVer     = flag.Bool("version", false, "print the version and exit")
 	)
 	flag.Parse()
 	if *showVer {
@@ -56,28 +62,62 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return exitError
 	}
+	password, err := apiPassword(*apiPassFile)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return exitError
+	}
 
 	ctx := context.Background()
 	onHost := egress.IsLocal(pihole)
-	checks := []func() report.Result{
-		func() report.Result { return checkRA(ctx, ifi, pihole, *wait) },
-		func() report.Result {
-			return egress.EvaluatePlain(egress.ProbePlain(ctx, egress.Resolvers, *timeout), onHost)
-		},
-		func() report.Result {
-			return egress.EvaluateTLS(egress.ProbeTLS(ctx, egress.Resolvers, *timeout), onHost)
-		},
-	}
-	results := make([]report.Result, len(checks))
-	var wg sync.WaitGroup
-	for i, c := range checks {
+
+	// Everything runs at once; the slowest part is listening for answers.
+	var (
+		wg                  sync.WaitGroup
+		ads                 []ra.Advert
+		raErr, v6Err, v4Err error
+		offers6, offers4    []dhcpcheck.Offer
+		plain, dot          []egress.Probe
+		canaries            []canary.Answer
+		api                 report.Result
+	)
+	parallel := func(f func()) {
 		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			results[i] = c()
-		}()
+		go func() { defer wg.Done(); f() }()
 	}
+	parallel(func() { ads, raErr = ra.Collect(ctx, ifi, *wait) })
+	parallel(func() { offers6, v6Err = dhcpcheck.Inform6(ctx, ifi, *wait) })
+	parallel(func() { offers4, v4Err = dhcpcheck.Discover4(ctx, ifi, *wait) })
+	parallel(func() { plain = egress.ProbePlain(ctx, egress.Resolvers, *timeout) })
+	parallel(func() { dot = egress.ProbeTLS(ctx, egress.Resolvers, *timeout) })
+	parallel(func() { canaries = canary.Query(ctx, preferIPv4(pihole), canary.Names, *timeout) })
+	parallel(func() {
+		api = apicheck.Run(ctx, apicheck.Config{URL: *apiURL, Password: password, Insecure: *apiInsecure, Timeout: *timeout}, apicheck.SystemLookup)
+	})
 	wg.Wait()
+
+	results := make([]report.Result, 0, 7)
+	if raErr != nil {
+		results = append(results, skipped(1, "DNS advertised over IPv6 (Router Advertisements)", raErr))
+	} else {
+		results = append(results, ra.Evaluate(ads, pihole, *wait))
+	}
+	if v6Err != nil {
+		results = append(results, skipped(2, "DNS handed out over DHCPv6", v6Err))
+	} else {
+		results = append(results, dhcpcheck.Evaluate6(offers6, pihole, raErr == nil, managedOrOther(ads), *wait))
+	}
+	if v4Err != nil {
+		results = append(results, skipped(3, "DNS handed out over DHCPv4", v4Err))
+	} else {
+		results = append(results, dhcpcheck.Evaluate4(offers4, pihole, *wait))
+	}
+	results = append(results,
+		egress.EvaluatePlain(plain, onHost),
+		egress.EvaluateTLS(dot, onHost),
+		canary.Evaluate(canaries),
+		api,
+	)
 
 	if *asJSON {
 		err = report.WriteJSON(os.Stdout, results)
@@ -95,18 +135,51 @@ func run() int {
 	return exitOK
 }
 
-func checkRA(ctx context.Context, ifi *net.Interface, pihole []netip.Addr, wait time.Duration) report.Result {
-	ads, err := ra.Collect(ctx, ifi, wait)
-	if err != nil {
-		res := report.Result{ID: 1, Name: "DNS advertised over IPv6 (Router Advertisements)", Status: report.Skipped}
-		if errors.Is(err, os.ErrPermission) {
-			res.Summary = "Needs raw socket access: run as root or give the binary CAP_NET_RAW."
-		} else {
-			res.Summary = "Could not listen for Router Advertisements: " + err.Error()
+const passwordEnv = "DNS_BYPASS_CHECK_PASSWORD"
+
+// apiPassword reads the app password from the environment or a file, never
+// from a flag: command lines are visible to every user on the machine.
+func apiPassword(file string) (string, error) {
+	if file != "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return "", fmt.Errorf("reading -api-password-file: %w", err)
 		}
-		return res
+		return strings.TrimSpace(string(b)), nil
 	}
-	return ra.Evaluate(ads, pihole, wait)
+	return os.Getenv(passwordEnv), nil
+}
+
+func skipped(id int, name string, err error) report.Result {
+	res := report.Result{ID: id, Name: name, Status: report.Skipped}
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		res.Summary = "Needs root, or CAP_NET_RAW and CAP_NET_BIND_SERVICE on the binary."
+	case errors.Is(err, dhcpcheck.ErrPortInUse):
+		res.Summary = "A DHCPv6 client on this machine holds port 546; run the tool on a machine without one."
+	default:
+		res.Summary = "Could not run: " + err.Error()
+	}
+	return res
+}
+
+func managedOrOther(ads []ra.Advert) bool {
+	for _, a := range ads {
+		if a.Managed || a.Other {
+			return true
+		}
+	}
+	return false
+}
+
+// preferIPv4 picks the address to send the canary queries to.
+func preferIPv4(addrs []netip.Addr) netip.Addr {
+	for _, a := range addrs {
+		if a.Is4() {
+			return a
+		}
+	}
+	return addrs[0]
 }
 
 // pickInterface returns the named interface, or the one that carries the

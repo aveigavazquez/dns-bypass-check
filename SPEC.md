@@ -21,7 +21,9 @@ around it, the tool explains how to close it.
 
 - `--pihole <ip>[,<ip6>...]`: Pi-hole's addresses. Defaults to the addresses of
   the checked interface on this machine.
-- `--api <url>` and `--password <app password>` (optional): enable check 7.
+- `--api <url>` (optional): enables check 7. The app password comes from the
+  `DNS_BYPASS_CHECK_PASSWORD` environment variable or `--api-password-file`,
+  never from a flag, because command lines are visible to every local user.
 - `--iface <name>`: interface to run the IPv6 and DHCP checks on. Defaults to
   the one carrying the default route.
 
@@ -70,7 +72,21 @@ Summary: 2 open, 0 warning, 4 OK, 1 skipped.
 
 ## Status
 
-Checks 1, 4 and 5 are implemented; the rest follow in the order 6, 2, 3, 7.
+All seven checks are implemented.
+
+Checks 2 and 3 never take a lease: check 3 stops after DHCPDISCOVER/OFFER and
+check 2 sends an Information-Request. A DHCPv6 server handing out a foreign
+DNS server is OPEN only when a router sets the M or O flag (or check 1 could
+not listen); otherwise no client asks it, and it is a warning. More than one
+DHCPv4 server is a warning even when all of them hand out Pi-hole.
+
+Check 6 treats NXDOMAIN, SERVFAIL and an empty answer as negative. A canary
+blocked to `0.0.0.0` by a list is a warning: clients only respect a negative
+answer. Besides the three names above it asks `_dns.resolver.arpa` (SVCB),
+used by Windows 11 and Apple devices to discover encrypted DNS.
+
+Check 7 resolves a random name under `.test` through the system resolver and
+looks for it in Pi-hole's query log.
 
 Check 4 asks each public resolver for `pi.hole`, a name only Pi-hole answers
 with an address: an answer with records means the network redirects port 53

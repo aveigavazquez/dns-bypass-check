@@ -1,0 +1,206 @@
+// Package apicheck implements check 7: whether a query this machine makes
+// through its normal resolver shows up in Pi-hole's query log, using the
+// Pi-hole v6 API. It is the end-to-end proof that this device's DNS really
+// goes through Pi-hole.
+package apicheck
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/aveigavazquez/dns-bypass-check/internal/report"
+)
+
+const (
+	checkID   = 7
+	checkName = "Pi-hole sees this device's queries"
+)
+
+// Config tells the check how to reach the API.
+type Config struct {
+	URL      string // e.g. http://192.168.1.2/api
+	Password string // app password; empty if the API has none
+	Insecure bool   // skip TLS certificate verification
+	Timeout  time.Duration
+}
+
+// Run performs the check. Lookup resolves a name through this machine's
+// normal resolver; it is a parameter so tests can replace it.
+func Run(ctx context.Context, cfg Config, lookup func(context.Context, string) error) report.Result {
+	res := report.Result{ID: checkID, Name: checkName}
+	if cfg.URL == "" {
+		res.Status = report.Skipped
+		res.Summary = "Pass -api (for example http://pi.hole/api) and an app password to enable this check."
+		return res
+	}
+	c := &client{base: strings.TrimRight(cfg.URL, "/"), http: &http.Client{
+		Timeout: cfg.Timeout,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: cfg.Insecure}, //nolint:gosec // opt-in for self-signed Pi-hole certificates
+		},
+	}}
+
+	if err := c.login(ctx, cfg.Password); err != nil {
+		res.Status = report.Skipped
+		res.Summary = "Could not log in to the Pi-hole API: " + err.Error()
+		return res
+	}
+	defer c.logout()
+
+	name, err := uniqueName()
+	if err != nil {
+		res.Status = report.Skipped
+		res.Summary = err.Error()
+		return res
+	}
+	// The name doesn't exist, so the lookup fails; only the query matters.
+	_ = lookup(ctx, name)
+
+	// FTL logs the query right away, but give it a moment.
+	var clients []string
+	for range 5 {
+		time.Sleep(400 * time.Millisecond)
+		clients, err = c.queries(ctx, strings.TrimSuffix(name, "."))
+		if err != nil {
+			res.Status = report.Skipped
+			res.Summary = "Could not read Pi-hole's query log: " + err.Error()
+			return res
+		}
+		if len(clients) > 0 {
+			break
+		}
+	}
+
+	if len(clients) == 0 {
+		res.Status = report.Open
+		res.Summary = "A query from this device did not reach Pi-hole: its DNS goes somewhere else."
+		res.Details = []string{"test name " + strings.TrimSuffix(name, ".") + " is not in Pi-hole's query log"}
+		res.Fix = "Check which DNS server this device uses (on Linux: resolvectl status or /etc/resolv.conf) and point it at Pi-hole, usually by fixing what DHCP hands out (check 3). If query logging is turned off in Pi-hole (dns.queryLogging), turn it on to run this check."
+		return res
+	}
+	res.Status = report.OK
+	res.Summary = "Pi-hole logged a test query made through this device's normal resolver."
+	res.Details = []string{"logged as coming from " + strings.Join(clients, ", ")}
+	return res
+}
+
+func uniqueName() (string, error) {
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	// .test is reserved (RFC 2606) and never resolves.
+	return "dns-bypass-check-" + hex.EncodeToString(b) + ".test.", nil
+}
+
+// SystemLookup resolves name through the resolver configured on this
+// machine, as any program on it would.
+func SystemLookup(ctx context.Context, name string) error {
+	_, err := net.DefaultResolver.LookupHost(ctx, name)
+	return err
+}
+
+type client struct {
+	base string
+	http *http.Client
+	sid  string
+}
+
+func (c *client) login(ctx context.Context, password string) error {
+	var out struct {
+		Session struct {
+			Valid   bool   `json:"valid"`
+			SID     string `json:"sid"`
+			Message string `json:"message"`
+		} `json:"session"`
+	}
+	body, _ := json.Marshal(map[string]string{"password": password})
+	if err := c.do(ctx, http.MethodPost, "/auth", body, &out); err != nil {
+		return err
+	}
+	if !out.Session.Valid {
+		if out.Session.Message != "" {
+			return errors.New(out.Session.Message)
+		}
+		return errors.New("wrong password")
+	}
+	c.sid = out.Session.SID // empty when the API has no password
+	return nil
+}
+
+func (c *client) logout() {
+	if c.sid == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = c.do(ctx, http.MethodDelete, "/auth", nil, nil)
+}
+
+func (c *client) queries(ctx context.Context, domain string) ([]string, error) {
+	var out struct {
+		Queries []struct {
+			Client struct {
+				IP   string `json:"ip"`
+				Name string `json:"name"`
+			} `json:"client"`
+		} `json:"queries"`
+	}
+	path := "/queries?length=10&domain=" + url.QueryEscape(domain)
+	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	var clients []string
+	for _, q := range out.Queries {
+		s := q.Client.IP
+		if q.Client.Name != "" && q.Client.Name != q.Client.IP {
+			s += " (" + q.Client.Name + ")"
+		}
+		clients = append(clients, s)
+	}
+	return clients, nil
+}
+
+func (c *client) do(ctx context.Context, method, path string, body []byte, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.sid != "" {
+		req.Header.Set("X-FTL-SID", c.sid)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == http.StatusUnauthorized && path == "/auth" && method == http.MethodPost {
+		// Pi-hole answers a wrong password with 401 and a session body.
+		if out != nil && json.Unmarshal(data, out) == nil {
+			return nil
+		}
+	}
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("%s %s: HTTP %d", method, path, resp.StatusCode)
+	}
+	if out == nil || len(data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
