@@ -68,11 +68,6 @@ dns-bypass-check 0.1.0 - interface eth0 - Pi-hole: 192.168.1.145, fd00::145
 Summary: 2 open, 0 warning, 4 OK, 1 skipped.
 ```
 
-## Implementation
+## Status
 
-- Go, using `github.com/mdlayher/ndp` (Router Advertisements),
-  `github.com/miekg/dns` (DNS) and `github.com/insomniacslk/dhcp`
-  (DHCPv4/DHCPv6).
-- Test bench: a real home network, plus an isolated network namespace with
-  `radvd` announcing a foreign DNS server (and, for the DHCP checks, `dnsmasq`).
-- Check 1 is implemented; the rest follow in the order 4, 5, 6, 2, 3, 7.
+Check 1 is implemented; the rest follow in the order 4, 5, 6, 2, 3, 7.

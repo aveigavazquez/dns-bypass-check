@@ -26,6 +26,18 @@ Exit codes: `0` nothing open, `1` at least one bypass found, `2` error.
 go build ./cmd/dns-bypass-check
 ```
 
+## Development
+
+Built with Go and
+[`mdlayher/ndp`](https://github.com/mdlayher/ndp) for IPv6 Router
+Advertisements. Upcoming checks will use
+[`miekg/dns`](https://github.com/miekg/dns) and
+[`insomniacslk/dhcp`](https://github.com/insomniacslk/dhcp).
+
+The checks that need a router are tested against `radvd` (and, for DHCP,
+`dnsmasq`) in an isolated network namespace, so nothing touches the real
+network.
+
 ## License
 
 MIT
