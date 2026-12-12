@@ -80,7 +80,8 @@ func TestRun(t *testing.T) {
 			lookup := func(_ context.Context, name string) error {
 				if tt.reaches {
 					f.mu.Lock()
-					f.logged = append(f.logged, strings.TrimSuffix(name, "."))
+					// A and AAAA: two log entries for one lookup.
+					f.logged = append(f.logged, strings.TrimSuffix(name, "."), strings.TrimSuffix(name, "."))
 					f.mu.Unlock()
 				}
 				return nil
@@ -88,6 +89,9 @@ func TestRun(t *testing.T) {
 			got := Run(context.Background(), Config{URL: srv.URL + "/api", Password: tt.password, Timeout: 2 * time.Second}, lookup)
 			if got.Status != tt.want {
 				t.Fatalf("status = %s, want %s (%+v)", got.Status, tt.want, got)
+			}
+			if tt.want == report.OK && strings.Count(strings.Join(got.Details, "\n"), tt.detail) != 1 {
+				t.Errorf("client listed more than once: %q", got.Details)
 			}
 			if tt.detail != "" && !strings.Contains(strings.Join(got.Details, "\n"), tt.detail) {
 				t.Errorf("details %q do not mention %q", got.Details, tt.detail)

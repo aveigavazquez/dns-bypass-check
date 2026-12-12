@@ -167,13 +167,18 @@ func (c *client) queries(ctx context.Context, domain string) ([]string, error) {
 	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
+	// A lookup usually sends two queries (A and AAAA): list each client once.
 	var clients []string
+	seen := map[string]bool{}
 	for _, q := range out.Queries {
 		s := q.Client.IP
 		if q.Client.Name != "" && q.Client.Name != q.Client.IP {
 			s += " (" + q.Client.Name + ")"
 		}
-		clients = append(clients, s)
+		if !seen[s] {
+			seen[s] = true
+			clients = append(clients, s)
+		}
 	}
 	return clients, nil
 }
