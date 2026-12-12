@@ -79,6 +79,18 @@ go install github.com/aveigavazquez/dns-bypass-check/cmd/dns-bypass-check@latest
 
 or from a clone: `go build ./cmd/dns-bypass-check`.
 
+## How it compares
+
+- `sudo pihole-FTL dhcp-discover`, built into Pi-hole, lists the DHCP
+  servers and IPv6 Router Advertisements on the network, which covers checks
+  1 and 3. This tool adds DHCPv6, outbound port 53 and 853, the encrypted DNS
+  canary names and an end-to-end test through the Pi-hole API, and explains
+  how to fix each finding.
+- Traffic analysers such as [iotaudit](https://github.com/emirmrkaljevic/iotaudit)
+  read a packet capture and tell you **which device** skipped Pi-hole. This
+  tool needs no capture: it checks **what your network allows**, so you can
+  close the gaps before any device uses them. They work well together.
+
 ## How it works
 
 See [SPEC.md](SPEC.md) for what each check sends and how it decides. Built
