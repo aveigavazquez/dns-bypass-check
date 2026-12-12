@@ -65,7 +65,10 @@ func TestEvaluate(t *testing.T) {
 			t.Errorf("fix %q does not name %s", got.Fix, want)
 		}
 	}
-	if strings.Contains(got.Fix, "iCloudPrivateRelay") {
+	if !strings.Contains(got.Fix, "pihole -b _dns.resolver.arpa") {
+		t.Errorf("fix %q has no Pi-hole v5 step for resolver discovery", got.Fix)
+	}
+	if strings.Contains(got.Fix, "iCloudPrivateRelay") || strings.Contains(got.Fix, "BLOCK_ICLOUD_PR") {
 		t.Errorf("fix names a setting that is fine: %q", got.Fix)
 	}
 

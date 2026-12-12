@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -22,7 +24,19 @@ import (
 	"github.com/aveigavazquez/dns-bypass-check/internal/report"
 )
 
-var version = "0.1.0-dev"
+// version is set by release builds (-ldflags "-X main.version=0.1.0").
+var version = ""
+
+// toolVersion also covers go install, which records the module version.
+func toolVersion() string {
+	if version != "" {
+		return version
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return strings.TrimPrefix(bi.Main.Version, "v")
+	}
+	return "dev"
+}
 
 const (
 	exitOK    = 0
@@ -48,7 +62,7 @@ func run() int {
 	)
 	flag.Parse()
 	if *showVer {
-		fmt.Println("dns-bypass-check", version)
+		fmt.Println("dns-bypass-check", toolVersion())
 		return exitOK
 	}
 
@@ -85,7 +99,14 @@ func run() int {
 		wg.Add(1)
 		go func() { defer wg.Done(); f() }()
 	}
-	parallel(func() { ads, raErr = ra.Collect(ctx, ifi, *wait) })
+	parallel(func() {
+		// Windows can't filter ICMPv6 on a raw socket, which listening needs.
+		if runtime.GOOS == "windows" {
+			raErr = errNotOnWindows
+			return
+		}
+		ads, raErr = ra.Collect(ctx, ifi, *wait)
+	})
 	parallel(func() { offers6, v6Err = dhcpcheck.Inform6(ctx, ifi, *wait) })
 	parallel(func() { offers4, v4Err = dhcpcheck.Discover4(ctx, ifi, *wait) })
 	parallel(func() { plain = egress.ProbePlain(ctx, egress.Resolvers, *timeout) })
@@ -122,7 +143,7 @@ func run() int {
 	if *asJSON {
 		err = report.WriteJSON(os.Stdout, results)
 	} else {
-		fmt.Printf("dns-bypass-check %s - interface %s - Pi-hole: %s\n\n", version, ifi.Name, joinAddrs(pihole))
+		fmt.Printf("dns-bypass-check %s - interface %s - Pi-hole: %s\n\n", toolVersion(), ifi.Name, joinAddrs(pihole))
 		err = report.WriteText(os.Stdout, results)
 	}
 	if err != nil {
@@ -136,6 +157,8 @@ func run() int {
 }
 
 const passwordEnv = "DNS_BYPASS_CHECK_PASSWORD"
+
+var errNotOnWindows = errors.New("not available on Windows")
 
 // apiPassword reads the app password from the environment or a file, never
 // from a flag: command lines are visible to every user on the machine.
@@ -155,6 +178,10 @@ func skipped(id int, name string, err error) report.Result {
 	switch {
 	case errors.Is(err, os.ErrPermission):
 		res.Summary = "Needs root, or CAP_NET_RAW and CAP_NET_BIND_SERVICE on the binary."
+	case errors.Is(err, errNotOnWindows):
+		res.Summary = "Not available on Windows; run the tool on Linux (the Pi-hole host works) for this check."
+	case errors.Is(err, dhcpcheck.ErrUnsupported):
+		res.Summary = "Only runs on Linux; run the tool on a Linux machine (the Pi-hole host works) for this check."
 	case errors.Is(err, dhcpcheck.ErrPortInUse):
 		res.Summary = "A DHCPv6 client on this machine holds port 546; run the tool on a machine without one."
 	default:

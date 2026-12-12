@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test -race ./...
+      - name: Build for every supported system
+        run: |
+          for target in linux/amd64 linux/arm64 linux/arm darwin/arm64 windows/amd64; do
+            echo "$target"
+            GOOS=${target%/*} GOARCH=${target#*/} go build -o /dev/null ./cmd/dns-bypass-check
+          done

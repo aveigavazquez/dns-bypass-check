@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/miekg/dns"
@@ -157,7 +158,18 @@ func Evaluate(answers []Answer) report.Result {
 		}
 		res.Fix += o
 	}
-	res.Fix += ". They are on by default in Pi-hole v6. Pi-hole v5 and other filters need these names answered with NXDOMAIN, not blocked to 0.0.0.0."
+	res.Fix += ". They are on by default in Pi-hole v6."
+	var v5 []string
+	if options["dns.specialDomains.iCloudPrivateRelay"] {
+		v5 = append(v5, "set BLOCK_ICLOUD_PR=true in /etc/pihole/pihole-FTL.conf and run pihole restartdns")
+	}
+	if options["dns.specialDomains.designatedResolver"] {
+		v5 = append(v5, "run pihole -b _dns.resolver.arpa (v5 has no setting for it)")
+	}
+	if len(v5) > 0 {
+		res.Fix += " On Pi-hole v5: " + strings.Join(v5, "; ") + "; or better, update to v6."
+	}
+	res.Fix += " Other DNS filters need these names answered with NXDOMAIN, not blocked to 0.0.0.0."
 	return res
 }
 

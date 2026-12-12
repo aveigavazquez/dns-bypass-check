@@ -16,8 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/insomniacslk/dhcp/dhcpv4"
-	"github.com/insomniacslk/dhcp/dhcpv4/nclient4"
 	"github.com/insomniacslk/dhcp/dhcpv6"
 	"github.com/insomniacslk/dhcp/iana"
 
@@ -33,63 +31,8 @@ type Offer struct {
 // ErrPortInUse means another DHCP client on this machine holds the port.
 var ErrPortInUse = errors.New("port in use")
 
-// Discover4 broadcasts a DHCPDISCOVER on ifi and collects every OFFER that
-// arrives within wait, so a second (rogue) DHCP server shows up too.
-func Discover4(ctx context.Context, ifi *net.Interface, wait time.Duration) ([]Offer, error) {
-	conn, err := nclient4.NewRawUDPConn(ifi.Name, dhcpv4.ClientPort)
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-
-	discover, err := dhcpv4.NewDiscovery(ifi.HardwareAddr,
-		dhcpv4.WithBroadcast(true),
-		dhcpv4.WithRequestedOptions(dhcpv4.OptionDomainNameServer),
-	)
-	if err != nil {
-		return nil, err
-	}
-	dst := &net.UDPAddr{IP: net.IPv4bcast, Port: dhcpv4.ServerPort}
-	if _, err := conn.WriteTo(discover.ToBytes(), dst); err != nil {
-		return nil, fmt.Errorf("sending DHCPDISCOVER: %w", err)
-	}
-	if err := conn.SetReadDeadline(deadline(ctx, wait)); err != nil {
-		return nil, err
-	}
-
-	seen := map[string]*Offer{}
-	buf := make([]byte, 1500)
-	for {
-		n, from, err := conn.ReadFrom(buf)
-		if err != nil {
-			if errors.Is(err, os.ErrDeadlineExceeded) {
-				break
-			}
-			return nil, err
-		}
-		pkt, err := dhcpv4.FromBytes(buf[:n])
-		if err != nil || pkt.TransactionID != discover.TransactionID || pkt.MessageType() != dhcpv4.MessageTypeOffer {
-			continue
-		}
-		server := ""
-		if id := pkt.ServerIdentifier(); id != nil {
-			server = id.String()
-		} else if u, ok := from.(*net.UDPAddr); ok {
-			server = u.IP.String()
-		}
-		o := seen[server]
-		if o == nil {
-			o = &Offer{Server: server}
-			seen[server] = o
-		}
-		for _, ip := range pkt.DNS() {
-			if a, ok := netip.AddrFromSlice(ip); ok {
-				o.DNS = appendUnique(o.DNS, a.Unmap())
-			}
-		}
-	}
-	return sorted(seen), nil
-}
+// ErrUnsupported means this check can't run on this operating system.
+var ErrUnsupported = errors.New("not supported on this operating system")
 
 var allDHCPv6 = &net.UDPAddr{IP: net.ParseIP("ff02::1:2"), Port: dhcpv6.DefaultServerPort}
 

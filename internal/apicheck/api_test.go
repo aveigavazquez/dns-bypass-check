@@ -108,6 +108,14 @@ func TestRun(t *testing.T) {
 		t.Errorf("unreachable API: got %+v", got)
 	}
 
+	// Pi-hole v5 has no /api: the result says v6 is needed.
+	v5 := httptest.NewServer(http.NotFoundHandler())
+	defer v5.Close()
+	got = Run(context.Background(), Config{URL: v5.URL + "/api", Timeout: time.Second}, nil)
+	if got.Status != report.Skipped || !strings.Contains(got.Summary, "Pi-hole v6") {
+		t.Errorf("Pi-hole v5: got %+v", got)
+	}
+
 	got = Run(context.Background(), Config{}, nil)
 	if got.Status != report.Skipped {
 		t.Errorf("no -api: status %s, want SKIPPED", got.Status)

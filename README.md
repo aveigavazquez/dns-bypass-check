@@ -42,9 +42,8 @@ Example (a network with two of these problems):
 
 ## Usage
 
-It runs on Linux (Raspberry Pi OS, Debian, Ubuntu, ...). Run it on the
-Pi-hole machine, or on any other Linux device on the same network and tell it
-where Pi-hole is:
+Run it on the Pi-hole machine, or on any other computer on the same network
+and tell it where Pi-hole is:
 
 ```
 sudo ./dns-bypass-check
@@ -71,13 +70,46 @@ the DHCP checks never take an address.
 
 ## Install
 
-With Go 1.26 or newer:
+Download the file for your system from the
+[latest release](https://github.com/aveigavazquez/dns-bypass-check/releases/latest),
+unpack it and run `dns-bypass-check` from that folder. On a Raspberry Pi:
+
+| Raspberry Pi OS | File |
+|---|---|
+| 64-bit (Pi 3, 4, 5; `uname -m` says `aarch64`) | `linux_arm64` |
+| 32-bit (any Pi; `uname -m` says `armv6l` or `armv7l`) | `linux_armv6` |
+
+```
+tar xzf dns-bypass-check_*_linux_arm64.tar.gz
+cd dns-bypass-check_*_linux_arm64
+sudo ./dns-bypass-check
+```
+
+`SHA256SUMS` lets you verify the download (`sha256sum -c SHA256SUMS --ignore-missing`).
+
+With Go 1.26 or newer you can also build it yourself:
 
 ```
 go install github.com/aveigavazquez/dns-bypass-check/cmd/dns-bypass-check@latest
 ```
 
-or from a clone: `go build ./cmd/dns-bypass-check`.
+### Operating systems
+
+Linux runs every check. On other systems the checks that need raw network
+access are skipped:
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| 1 IPv6 Router Advertisements | ✅ | untested | ❌ |
+| 2 DHCPv6 | ✅ | untested | ✅ |
+| 3 DHCPv4 | ✅ | ❌ | ❌ |
+| 4–6 Ports 53 and 853, canary names | ✅ | untested | ✅ |
+| 7 Pi-hole API | ✅ | untested | untested |
+
+### Pi-hole versions
+
+Built for Pi-hole v6. With Pi-hole v5, checks 1 to 6 work (check 6 suggests
+the v5 settings) and check 7 is skipped, since v5's API is different.
 
 ## How it compares
 

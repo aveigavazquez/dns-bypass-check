@@ -57,7 +57,10 @@ func Run(ctx context.Context, cfg Config, lookup func(context.Context, string) e
 		res.Status = report.Skipped
 		res.Summary = "Could not log in to the Pi-hole API: " + err.Error()
 		var netErr net.Error
-		if errors.As(err, &netErr) || errors.Is(err, syscall.ECONNREFUSED) {
+		var status statusError
+		if errors.As(err, &status) && status.code == http.StatusNotFound {
+			res.Summary = "This check needs Pi-hole v6: " + cfg.URL + " has no v6 API (Pi-hole v5's API is different). Update Pi-hole, or check the URL."
+		} else if errors.As(err, &netErr) || errors.Is(err, syscall.ECONNREFUSED) {
 			res.Details = []string{"the API did not answer: check the URL and port (Pi-hole's webserver.port), and whether a firewall on the Pi-hole host only allows the API locally; if so, run the tool on the Pi-hole host with -api http://127.0.0.1:<port>/api"}
 		}
 		return res
@@ -207,10 +210,19 @@ func (c *client) do(ctx context.Context, method, path string, body []byte, out a
 		}
 	}
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("%s %s: HTTP %d", method, path, resp.StatusCode)
+		return statusError{method: method, path: path, code: resp.StatusCode}
 	}
 	if out == nil || len(data) == 0 {
 		return nil
 	}
 	return json.Unmarshal(data, out)
+}
+
+type statusError struct {
+	method, path string
+	code         int
+}
+
+func (e statusError) Error() string {
+	return fmt.Sprintf("%s %s: HTTP %d", e.method, e.path, e.code)
 }
