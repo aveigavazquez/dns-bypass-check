@@ -48,7 +48,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return exitError
 	}
-	pihole, err := piholeAddrs(*piholeArg)
+	pihole, err := piholeAddrs(*piholeArg, ifi)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return exitError
@@ -117,9 +117,11 @@ func pickInterface(name string) (*net.Interface, error) {
 	return nil, fmt.Errorf("could not find the interface for %s, pass -iface", local)
 }
 
-// piholeAddrs parses -pihole, or falls back to every non-loopback address of
-// this machine, which is right when the tool runs on the Pi-hole host.
-func piholeAddrs(arg string) ([]netip.Addr, error) {
+// piholeAddrs parses -pihole, or falls back to the addresses of the checked
+// interface, which is right when the tool runs on the Pi-hole host. Addresses
+// of other interfaces (Docker bridges, VPNs) are left out: devices on the LAN
+// can't reach Pi-hole through them.
+func piholeAddrs(arg string, ifi *net.Interface) ([]netip.Addr, error) {
 	var out []netip.Addr
 	if arg != "" {
 		for _, s := range strings.Split(arg, ",") {
@@ -131,28 +133,19 @@ func piholeAddrs(arg string) ([]netip.Addr, error) {
 		}
 		return out, nil
 	}
-	ifaces, err := net.Interfaces()
+	addrs, err := ifi.Addrs()
 	if err != nil {
 		return nil, err
 	}
-	for _, ifi := range ifaces {
-		if ifi.Flags&net.FlagLoopback != 0 || ifi.Flags&net.FlagUp == 0 {
-			continue
-		}
-		addrs, err := ifi.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, a := range addrs {
-			if n, ok := a.(*net.IPNet); ok {
-				if ip, ok := netip.AddrFromSlice(n.IP); ok {
-					out = append(out, ip.Unmap())
-				}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip, ok := netip.AddrFromSlice(n.IP); ok {
+				out = append(out, ip.Unmap())
 			}
 		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New("this machine has no addresses, pass -pihole")
+		return nil, fmt.Errorf("interface %s has no addresses, pass -pihole", ifi.Name)
 	}
 	return out, nil
 }
