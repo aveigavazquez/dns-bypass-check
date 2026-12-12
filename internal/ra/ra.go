@@ -1,0 +1,190 @@
+// Package ra implements check 1: which DNS servers routers announce in IPv6
+// Router Advertisements (RDNSS, RFC 8106).
+//
+// Android only learns IPv6 DNS servers this way (it has no DHCPv6 client), so
+// a router that announces its own or the ISP's resolver here sends every
+// Android device around Pi-hole as soon as IPv6 is up.
+package ra
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"sort"
+	"time"
+
+	"github.com/mdlayher/ndp"
+	"golang.org/x/net/ipv6"
+
+	"github.com/aveigavazquez/dns-bypass-check/internal/report"
+)
+
+const (
+	checkID   = 1
+	checkName = "DNS advertised over IPv6 (Router Advertisements)"
+)
+
+var allRouters = netip.MustParseAddr("ff02::2")
+
+// Advert is the part of a Router Advertisement this check cares about.
+type Advert struct {
+	Router netip.Addr
+	// Managed and Other are the M and O flags: the router asks hosts to use
+	// DHCPv6 for addresses (M) or for other settings such as DNS (O).
+	Managed bool
+	Other   bool
+	// DNS lists the RDNSS servers announced with a non-zero lifetime.
+	DNS []netip.Addr
+}
+
+// Collect sends a Router Solicitation on ifi and gathers the Router
+// Advertisements that arrive within wait. Routers also send unsolicited
+// advertisements, which are collected too. Duplicates from the same router
+// are merged.
+func Collect(ctx context.Context, ifi *net.Interface, wait time.Duration) ([]Advert, error) {
+	conn, _, err := ndp.Listen(ifi, ndp.LinkLocal)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+
+	var filter ipv6.ICMPFilter
+	filter.SetAll(true)
+	filter.Accept(ipv6.ICMPTypeRouterAdvertisement)
+	if err := conn.SetICMPFilter(&filter); err != nil {
+		return nil, fmt.Errorf("setting ICMPv6 filter: %w", err)
+	}
+
+	rs := &ndp.RouterSolicitation{}
+	if len(ifi.HardwareAddr) > 0 {
+		rs.Options = []ndp.Option{&ndp.LinkLayerAddress{
+			Direction: ndp.Source,
+			Addr:      ifi.HardwareAddr,
+		}}
+	}
+	if err := conn.WriteTo(rs, nil, allRouters); err != nil {
+		return nil, fmt.Errorf("sending router solicitation: %w", err)
+	}
+
+	deadline := time.Now().Add(wait)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if err := conn.SetReadDeadline(deadline); err != nil {
+		return nil, err
+	}
+
+	byRouter := map[netip.Addr]*Advert{}
+	for {
+		msg, _, from, err := conn.ReadFrom()
+		if err != nil {
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				break
+			}
+			return nil, err
+		}
+		ra, ok := msg.(*ndp.RouterAdvertisement)
+		if !ok {
+			continue
+		}
+		from = from.WithZone("")
+		ad := byRouter[from]
+		if ad == nil {
+			ad = &Advert{Router: from}
+			byRouter[from] = ad
+		}
+		ad.Managed = ad.Managed || ra.ManagedConfiguration
+		ad.Other = ad.Other || ra.OtherConfiguration
+		for _, opt := range ra.Options {
+			rdnss, ok := opt.(*ndp.RecursiveDNSServer)
+			if !ok || rdnss.Lifetime == 0 {
+				continue
+			}
+			for _, s := range rdnss.Servers {
+				ad.DNS = appendUnique(ad.DNS, s.WithZone(""))
+			}
+		}
+	}
+
+	ads := make([]Advert, 0, len(byRouter))
+	for _, ad := range byRouter {
+		ads = append(ads, *ad)
+	}
+	sort.Slice(ads, func(i, j int) bool { return ads[i].Router.Less(ads[j].Router) })
+	return ads, nil
+}
+
+// Evaluate turns the collected advertisements into a result. pihole holds
+// every address Pi-hole answers on.
+func Evaluate(ads []Advert, pihole []netip.Addr, wait time.Duration) report.Result {
+	res := report.Result{ID: checkID, Name: checkName}
+	if len(ads) == 0 {
+		res.Status = report.OK
+		res.Summary = fmt.Sprintf("No IPv6 Router Advertisements received in %s, so no device can learn a DNS server this way.", wait)
+		return res
+	}
+
+	isPihole := map[netip.Addr]bool{}
+	for _, a := range pihole {
+		isPihole[a.WithZone("")] = true
+	}
+
+	var foreign []string
+	dhcpv6 := false
+	for _, ad := range ads {
+		dhcpv6 = dhcpv6 || ad.Managed || ad.Other
+		var bad, good []netip.Addr
+		for _, s := range ad.DNS {
+			if isPihole[s] {
+				good = append(good, s)
+			} else {
+				bad = append(bad, s)
+			}
+		}
+		switch {
+		case len(bad) > 0:
+			foreign = append(foreign, fmt.Sprintf("router %s advertises %s, which is not Pi-hole", ad.Router, joinAddrs(bad)))
+		case len(good) > 0:
+			res.Details = append(res.Details, fmt.Sprintf("router %s advertises only Pi-hole (%s)", ad.Router, joinAddrs(good)))
+		default:
+			res.Details = append(res.Details, fmt.Sprintf("router %s advertises no DNS server", ad.Router))
+		}
+	}
+	if dhcpv6 {
+		res.Details = append(res.Details, "a router sets the DHCPv6 flags (M/O): DNS servers handed out over DHCPv6 are covered by check 2")
+	}
+
+	if len(foreign) > 0 {
+		res.Status = report.Open
+		res.Summary = "Devices that use IPv6 (every Android phone, most others) get a DNS server that is not Pi-hole."
+		res.Details = append(foreign, res.Details...)
+		res.Fix = "In the router's IPv6 / LAN settings, stop announcing a DNS server in Router Advertisements (often called RDNSS or \"DNS via RA\"), or announce Pi-hole's IPv6 address instead. If the router allows neither, turn off its IPv6 Router Advertisements and let another device send them, or disable IPv6 on the LAN."
+		return res
+	}
+	res.Status = report.OK
+	res.Summary = "No router advertises a DNS server other than Pi-hole over IPv6."
+	return res
+}
+
+func appendUnique(list []netip.Addr, a netip.Addr) []netip.Addr {
+	for _, x := range list {
+		if x == a {
+			return list
+		}
+	}
+	return append(list, a)
+}
+
+func joinAddrs(addrs []netip.Addr) string {
+	s := ""
+	for i, a := range addrs {
+		if i > 0 {
+			s += ", "
+		}
+		s += a.String()
+	}
+	return s
+}

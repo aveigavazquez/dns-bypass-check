@@ -1,0 +1,93 @@
+package ra
+
+import (
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aveigavazquez/dns-bypass-check/internal/report"
+)
+
+var (
+	router  = netip.MustParseAddr("fe80::1")
+	router2 = netip.MustParseAddr("fe80::2")
+	pihole  = []netip.Addr{
+		netip.MustParseAddr("192.168.1.145"),
+		netip.MustParseAddr("fd00::145"),
+		netip.MustParseAddr("fe80::145"),
+	}
+	isp = netip.MustParseAddr("2a01:db8::53")
+)
+
+func TestEvaluate(t *testing.T) {
+	tests := []struct {
+		name       string
+		ads        []Advert
+		want       report.Status
+		wantDetail string
+	}{
+		{
+			name: "no advertisements",
+			want: report.OK,
+		},
+		{
+			name: "router advertises no DNS",
+			ads:  []Advert{{Router: router}},
+			want: report.OK,
+		},
+		{
+			name: "router advertises Pi-hole",
+			ads:  []Advert{{Router: router, DNS: []netip.Addr{netip.MustParseAddr("fd00::145")}}},
+			want: report.OK,
+		},
+		{
+			name: "router advertises Pi-hole's link-local address",
+			ads:  []Advert{{Router: router, DNS: []netip.Addr{netip.MustParseAddr("fe80::145")}}},
+			want: report.OK,
+		},
+		{
+			name:       "router advertises the ISP resolver",
+			ads:        []Advert{{Router: router, DNS: []netip.Addr{isp}}},
+			want:       report.Open,
+			wantDetail: "2a01:db8::53, which is not Pi-hole",
+		},
+		{
+			name: "Pi-hole and the ISP resolver together",
+			ads: []Advert{{Router: router, DNS: []netip.Addr{
+				netip.MustParseAddr("fd00::145"), isp,
+			}}},
+			want:       report.Open,
+			wantDetail: "2a01:db8::53",
+		},
+		{
+			name: "second router on the link advertises the ISP resolver",
+			ads: []Advert{
+				{Router: router, DNS: []netip.Addr{netip.MustParseAddr("fd00::145")}},
+				{Router: router2, DNS: []netip.Addr{isp}},
+			},
+			want:       report.Open,
+			wantDetail: "router fe80::2",
+		},
+		{
+			name:       "DHCPv6 flags are pointed out",
+			ads:        []Advert{{Router: router, Other: true}},
+			want:       report.OK,
+			wantDetail: "check 2",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Evaluate(tt.ads, pihole, 3*time.Second)
+			if got.Status != tt.want {
+				t.Fatalf("status = %s, want %s (%+v)", got.Status, tt.want, got)
+			}
+			if tt.want == report.Open && got.Fix == "" {
+				t.Errorf("open result has no fix")
+			}
+			if tt.wantDetail != "" && !strings.Contains(strings.Join(got.Details, "\n"), tt.wantDetail) {
+				t.Errorf("details %q do not mention %q", got.Details, tt.wantDetail)
+			}
+		})
+	}
+}
