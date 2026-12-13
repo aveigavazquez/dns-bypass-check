@@ -1,10 +1,12 @@
 package egress
 
 import (
+	"context"
 	"net"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/miekg/dns"
 
@@ -12,9 +14,11 @@ import (
 )
 
 var (
-	cf4 = Resolvers[0]
-	gg4 = Resolvers[1]
-	gg6 = Resolvers[4]
+	cf4  = Resolvers[0]
+	gg4  = Resolvers[1]
+	gg6  = Resolvers[4]
+	lvl1 = Resolver{"Level 3", netip.MustParseAddr("4.2.2.1"), ""}
+	lvl2 = Resolver{"Level 3", netip.MustParseAddr("4.2.2.2"), ""}
 )
 
 func probes(pairs ...any) []Probe {
@@ -70,6 +74,12 @@ func TestEvaluatePlain(t *testing.T) {
 			wantDetails: []string{"1.1.1.1 (Cloudflare) answers over UDP"},
 		},
 		{
+			name:        "addresses of one provider share a line",
+			probes:      probes(lvl1, "UDP", Reachable, lvl2, "UDP", Reachable, gg4, "UDP", Reachable, gg6, "UDP", Reachable, gg6, "TCP", Reachable),
+			want:        report.Open,
+			wantDetails: []string{"4.2.2.1, 4.2.2.2 (Level 3) answer over UDP", "8.8.8.8 (Google) answers over UDP", "2001:4860:4860::8888 (Google) answers over TCP, UDP"},
+		},
+		{
 			name:        "no IPv6 route is reported, not failed",
 			probes:      probes(gg4, "UDP", Blocked, gg6, "UDP", NoRoute, gg6, "TCP", NoRoute),
 			want:        report.OK,
@@ -81,6 +91,28 @@ func TestEvaluatePlain(t *testing.T) {
 			got := EvaluatePlain(tt.probes, tt.onHost)
 			check(t, got, tt.want, tt.wantDetails, tt.noDetails)
 		})
+	}
+}
+
+func TestResolvers(t *testing.T) {
+	seen := map[netip.Addr]bool{}
+	for _, r := range Resolvers {
+		if r.Name == "" || !r.Addr.IsValid() || !r.Addr.IsGlobalUnicast() {
+			t.Errorf("bad resolver %+v", r)
+		}
+		if seen[r.Addr] {
+			t.Errorf("%s listed twice", r.Addr)
+		}
+		seen[r.Addr] = true
+	}
+}
+
+func TestProbeTLSSkipsResolversWithoutDoT(t *testing.T) {
+	// A resolver without a TLS name must not be dialled: with no route
+	// check involved, an empty result proves it was left out.
+	got := ProbeTLS(context.Background(), []Resolver{lvl1, lvl2}, time.Second)
+	if len(got) != 0 {
+		t.Errorf("probed %d resolvers without DoT", len(got))
 	}
 }
 

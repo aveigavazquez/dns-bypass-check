@@ -35,8 +35,8 @@ around it, the tool explains how to close it.
 | 1 | DNS advertised over IPv6 (RA/RDNSS) | Sends a Router Solicitation and collects Router Advertisements for a few seconds; reads the RDNSS option and the M/O flags | Any RDNSS server is not a Pi-hole address | CAP_NET_RAW |
 | 2 | DNS over DHCPv6 | If an RA carries M or O: Information-Request and option 23 | Any DNS server is not Pi-hole | CAP_NET_RAW |
 | 3 | DNS over DHCPv4 | DHCPDISCOVER without requesting an address; reads option 6 from every OFFER (also spots a second DHCP server) | Any DNS server is not Pi-hole | CAP_NET_RAW |
-| 4 | Outbound plain DNS (port 53) | Queries a test name at 1.1.1.1, 8.8.8.8 and 9.9.9.9 (and their IPv6 addresses) over UDP and TCP | Any of them answers: a device with hardcoded DNS bypasses Pi-hole | No |
-| 5 | Encrypted DNS over TLS (port 853) | TLS handshake with 1.1.1.1:853 and dns.google:853 | The handshake completes | No |
+| 4 | Outbound plain DNS (port 53) | Queries a test name at Cloudflare, Google and Quad9 (IPv4 and IPv6), and at the resolvers some devices hardcode instead (114DNS, AliDNS, OpenDNS, Level 3 4.2.2.1/4.2.2.2), over UDP and TCP | Any of them answers: a device with hardcoded DNS bypasses Pi-hole | No |
+| 5 | Encrypted DNS over TLS (port 853) | TLS handshake on port 853 with every resolver of check 4 that offers DNS over TLS, validating its certificate | The handshake completes | No |
 | 6 | DNS over HTTPS and canary domains | Asks Pi-hole for `use-application-dns.net` (Firefox's canary), `mask.icloud.com` and `mask-h2.icloud.com` (iCloud Private Relay) | Pi-hole resolves them normally: Firefox and Apple devices may switch to their own DNS | No |
 | 7 | Pi-hole sees the queries (optional) | Sends a unique name through Pi-hole and checks with the v6 API that it shows up in the query log | It doesn't show up | No |
 
