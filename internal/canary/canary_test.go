@@ -32,7 +32,8 @@ func TestJudge(t *testing.T) {
 		{"NOERROR without records", reply(dns.RcodeSuccess), Negative},
 		{"blocked to 0.0.0.0", reply(dns.RcodeSuccess, a("0.0.0.0")), Sinkholed},
 		{"real address", reply(dns.RcodeSuccess, a("17.248.1.1")), Answered},
-		{"REFUSED", reply(dns.RcodeRefused), Answered},
+		{"REFUSED", reply(dns.RcodeRefused), Rejected},
+		{"NOTIMP", reply(dns.RcodeNotImplemented), Rejected},
 		{"SVCB record", reply(dns.RcodeSuccess, &dns.SVCB{Hdr: dns.RR_Header{Name: "_dns.resolver.arpa.", Rrtype: dns.TypeSVCB, Class: dns.ClassINET}, Priority: 1, Target: "one.one.one.one."}), Answered},
 	}
 	for _, tt := range tests {
@@ -75,6 +76,35 @@ func TestEvaluate(t *testing.T) {
 	got = Evaluate([]Answer{{Name: Names[1], Verdict: Sinkholed, Detail: "answered with 0.0.0.0 / ::"}})
 	if got.Status != report.Warn {
 		t.Errorf("sinkholed: status %s, want WARN", got.Status)
+	}
+
+	refused := func(n Name) Answer { return Answer{Name: n, Verdict: Rejected, Detail: "REFUSED"} }
+
+	// Pi-hole's rate limit refuses every query: not a bypass, and the
+	// canary settings are not what needs fixing.
+	got = Evaluate([]Answer{refused(Names[0]), refused(Names[1]), neg(Names[2]), refused(Names[3])})
+	if got.Status != report.Warn {
+		t.Errorf("refused: status %s, want WARN", got.Status)
+	}
+	if !strings.Contains(got.Fix, "dns.rateLimit") || !strings.Contains(got.Fix, "dns.listeningMode") {
+		t.Errorf("refused: fix %q does not point at the rate limit and listening mode", got.Fix)
+	}
+	if strings.Contains(got.Fix, "specialDomains") {
+		t.Errorf("refused: fix %q names canary settings that are fine", got.Fix)
+	}
+
+	// A wrongly answered canary next to a refused one stays OPEN, with both fixes.
+	got = Evaluate([]Answer{{Name: Names[0], Verdict: Answered, Detail: "answered with 1 record(s)"}, refused(Names[3])})
+	if got.Status != report.Open {
+		t.Errorf("answered and refused: status %s, want OPEN", got.Status)
+	}
+	for _, want := range []string{"mozillaCanary", "dns.rateLimit"} {
+		if !strings.Contains(got.Fix, want) {
+			t.Errorf("answered and refused: fix %q does not mention %s", got.Fix, want)
+		}
+	}
+	if strings.Contains(got.Fix, "designatedResolver") {
+		t.Errorf("answered and refused: fix %q names the setting of the refused name", got.Fix)
 	}
 
 	got = Evaluate([]Answer{{Name: Names[0], Verdict: Failed, Detail: "timeout"}})
