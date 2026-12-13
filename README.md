@@ -19,7 +19,7 @@ way around Pi-hole, and tells you **why** it is open and **how to close it**.
 | 1 | The router advertises its own DNS server over **IPv6** (RDNSS in Router Advertisements) | Ads on Android phones even though DHCP hands out Pi-hole |
 | 2 | **DHCPv6** hands out a DNS server that is not Pi-hole | Windows or macOS laptops skip Pi-hole on IPv6 |
 | 3 | **DHCP** hands out a second DNS server (often 8.8.8.8 or the router), or there are two DHCP servers | Blocking works only some of the time |
-| 4 | Devices can reach public DNS servers (8.8.8.8, 1.1.1.1, 9.9.9.9) on **port 53** | Smart TVs, Chromecast and some apps with a hardcoded DNS server ignore Pi-hole |
+| 4 | Devices can reach public DNS servers (8.8.8.8, 1.1.1.1, 9.9.9.9, and the ones some IoT devices hardcode: 114.114.114.114, 223.5.5.5, 208.67.222.222, 4.2.2.x) on **port 53** | Smart TVs, Chromecast, cameras and some apps with a hardcoded DNS server ignore Pi-hole |
 | 5 | Devices can use **DNS over TLS** (port 853) | Android "Private DNS" bypasses Pi-hole and encrypts its queries |
 | 6 | Pi-hole doesn't stop browsers and OSes from switching to **encrypted DNS** (Firefox DNS over HTTPS, iCloud Private Relay, Windows 11 resolver discovery) | Firefox or iPhones show ads; their queries vanish from the log |
 | 7 | A test query from this device **never reaches Pi-hole** (through the Pi-hole API) | The device simply doesn't use Pi-hole |

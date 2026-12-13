@@ -26,10 +26,13 @@ import (
 type Resolver struct {
 	Name       string
 	Addr       netip.Addr
-	ServerName string // TLS name for DNS over TLS
+	ServerName string // TLS name for DNS over TLS; empty if it offers none
 }
 
-// Resolvers are the public resolvers probed by both checks.
+// Resolvers are the public resolvers probed by both checks: the big three,
+// and the ones some devices (often IoT devices from Chinese vendors, and old
+// firmware) hardcode instead. Only those with a ServerName are probed over
+// DNS over TLS.
 var Resolvers = []Resolver{
 	{"Cloudflare", netip.MustParseAddr("1.1.1.1"), "cloudflare-dns.com"},
 	{"Google", netip.MustParseAddr("8.8.8.8"), "dns.google"},
@@ -37,6 +40,11 @@ var Resolvers = []Resolver{
 	{"Cloudflare", netip.MustParseAddr("2606:4700:4700::1111"), "cloudflare-dns.com"},
 	{"Google", netip.MustParseAddr("2001:4860:4860::8888"), "dns.google"},
 	{"Quad9", netip.MustParseAddr("2620:fe::fe"), "dns.quad9.net"},
+	{"114DNS", netip.MustParseAddr("114.114.114.114"), ""},
+	{"AliDNS", netip.MustParseAddr("223.5.5.5"), "dns.alidns.com"},
+	{"OpenDNS", netip.MustParseAddr("208.67.222.222"), "dns.opendns.com"},
+	{"Level 3", netip.MustParseAddr("4.2.2.1"), ""},
+	{"Level 3", netip.MustParseAddr("4.2.2.2"), ""},
 }
 
 // Outcome is what happened when probing one resolver over one transport.
@@ -122,7 +130,9 @@ func plainOutcome(resp *dns.Msg, isPihole map[netip.Addr]bool) Outcome {
 func ProbeTLS(ctx context.Context, resolvers []Resolver, timeout time.Duration) []Probe {
 	jobs := make([]Probe, 0, len(resolvers))
 	for _, r := range resolvers {
-		jobs = append(jobs, Probe{Resolver: r, Transport: "TLS"})
+		if r.ServerName != "" {
+			jobs = append(jobs, Probe{Resolver: r, Transport: "TLS"})
+		}
 	}
 	return runAll(jobs, func(p *Probe) {
 		d := &tls.Dialer{
@@ -238,8 +248,9 @@ func EvaluateTLS(probes []Probe, onPiholeHost bool) report.Result {
 	return res
 }
 
-// summarize groups the probes per resolver address, e.g.
-// "8.8.8.8 (Google) answers over UDP, TCP".
+// summarize groups the probes per provider and transports, e.g.
+// "8.8.8.8 (Google) answers over TCP, UDP" or
+// "4.2.2.1, 4.2.2.2 (Level 3) answer over UDP".
 func summarize(probes []Probe) (open, intercepted, noRoute []string) {
 	type key struct {
 		addr netip.Addr
@@ -253,17 +264,34 @@ func summarize(probes []Probe) (open, intercepted, noRoute []string) {
 		}
 		byOutcome[p.Outcome][k] = append(byOutcome[p.Outcome][k], p.Transport)
 	}
-	lines := func(o Outcome, verb string) []string {
-		var out []string
+	lines := func(o Outcome, one, many string) []string {
+		// Addresses of one provider reached over the same transports share
+		// a line.
+		type group struct{ name, transports string }
+		addrs := map[group][]netip.Addr{}
 		for k, ts := range byOutcome[o] {
 			sort.Strings(ts)
-			out = append(out, fmt.Sprintf("%s (%s) %s over %s", k.addr, k.name, verb, strings.Join(ts, ", ")))
+			g := group{k.name, strings.Join(ts, ", ")}
+			addrs[g] = append(addrs[g], k.addr)
+		}
+		var out []string
+		for g, as := range addrs {
+			sort.Slice(as, func(i, j int) bool { return as[i].Less(as[j]) })
+			list := make([]string, len(as))
+			for i, a := range as {
+				list[i] = a.String()
+			}
+			verb := one
+			if len(as) > 1 {
+				verb = many
+			}
+			out = append(out, fmt.Sprintf("%s (%s) %s over %s", strings.Join(list, ", "), g.name, verb, g.transports))
 		}
 		sort.Strings(out)
 		return out
 	}
-	open = lines(Reachable, "answers")
-	intercepted = lines(Intercepted, "is redirected to Pi-hole")
+	open = lines(Reachable, "answers", "answer")
+	intercepted = lines(Intercepted, "is redirected to Pi-hole", "are redirected to Pi-hole")
 	for k := range byOutcome[NoRoute] {
 		noRoute = appendUnique(noRoute, k.addr.String())
 	}
