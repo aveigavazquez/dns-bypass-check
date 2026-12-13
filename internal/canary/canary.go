@@ -46,6 +46,11 @@ const (
 	Answered
 	// Failed: Pi-hole did not answer at all.
 	Failed
+	// Rejected: an error code other than NXDOMAIN or SERVFAIL, usually
+	// REFUSED. Clients take it as a failed lookup, so they keep using
+	// Pi-hole, but Pi-hole refusing the query points at its rate limit or
+	// listening mode.
+	Rejected
 )
 
 // Answer is the outcome for one canary.
@@ -81,7 +86,7 @@ func judge(resp *dns.Msg) (Verdict, string) {
 		if resp.Rcode == dns.RcodeNameError || resp.Rcode == dns.RcodeServerFailure {
 			return Negative, rcode
 		}
-		return Answered, rcode
+		return Rejected, rcode
 	}
 	var records int
 	sinkholed := true
@@ -112,7 +117,7 @@ func judge(resp *dns.Msg) (Verdict, string) {
 // Evaluate turns the answers into the result of check 6.
 func Evaluate(answers []Answer) report.Result {
 	res := report.Result{ID: 6, Name: "Encrypted DNS canary names"}
-	var open, warn, failed int
+	var open, sinkholed, rejected, failed int
 	options := map[string]bool{}
 	var optionList []string
 	for _, a := range answers {
@@ -123,14 +128,18 @@ func Evaluate(answers []Answer) report.Result {
 		case Answered:
 			open++
 		case Sinkholed:
-			warn++
+			sinkholed++
 			line += ", but clients only respect a negative answer"
+		case Rejected:
+			rejected++
+			line += ": clients treat it as negative, but Pi-hole should answer the query, not refuse it"
 		case Failed:
 			failed++
 			line = fmt.Sprintf("%s: Pi-hole did not answer (%s)", trimDot(a.Name.Domain), a.Detail)
 		}
 		res.Details = append(res.Details, line)
-		if a.Verdict != Failed && !options[a.Name.Option] {
+		// Only the names Pi-hole answered wrongly need their setting turned on.
+		if (a.Verdict == Answered || a.Verdict == Sinkholed) && !options[a.Name.Option] {
 			options[a.Name.Option] = true
 			optionList = append(optionList, a.Name.Option)
 		}
@@ -139,9 +148,12 @@ func Evaluate(answers []Answer) report.Result {
 	case open > 0:
 		res.Status = report.Open
 		res.Summary = "Pi-hole lets clients discover encrypted DNS, so they may switch to it and bypass Pi-hole."
-	case warn > 0:
+	case sinkholed > 0:
 		res.Status = report.Warn
 		res.Summary = "Some canary names are blocked by a list instead of answered negatively."
+	case rejected > 0:
+		res.Status = report.Warn
+		res.Summary = "Pi-hole refused some canary queries instead of answering them."
 	case failed > 0:
 		res.Status = report.Skipped
 		res.Summary = "Pi-hole did not answer the canary queries."
@@ -151,14 +163,22 @@ func Evaluate(answers []Answer) report.Result {
 		res.Summary = "Pi-hole answers every canary name negatively, so Firefox, iCloud Private Relay and resolver discovery stay off."
 		return res
 	}
-	res.Fix = "Turn these Pi-hole settings on (Settings > All settings > DNS, or `pihole-FTL --config <name> true`): "
-	for i, o := range optionList {
-		if i > 0 {
-			res.Fix += ", "
-		}
-		res.Fix += o
+	var fix []string
+	if len(optionList) > 0 {
+		fix = append(fix, settingsFix(optionList, options))
 	}
-	res.Fix += ". They are on by default in Pi-hole v6."
+	if rejected > 0 {
+		fix = append(fix, "Pi-hole refuses queries from a client that goes over its rate limit (dns.rateLimit) or from a network its listening mode (dns.listeningMode) doesn't serve: run the tool again in a minute, or check those two settings.")
+	}
+	res.Fix = strings.Join(fix, " ")
+	return res
+}
+
+// settingsFix names the Pi-hole settings that answer the given canaries
+// negatively, with the Pi-hole v5 equivalents.
+func settingsFix(optionList []string, options map[string]bool) string {
+	fix := "Turn these Pi-hole settings on (Settings > All settings > DNS, or `pihole-FTL --config <name> true`): " +
+		strings.Join(optionList, ", ") + ". They are on by default in Pi-hole v6."
 	var v5 []string
 	if options["dns.specialDomains.iCloudPrivateRelay"] {
 		v5 = append(v5, "set BLOCK_ICLOUD_PR=true in /etc/pihole/pihole-FTL.conf and run pihole restartdns")
@@ -167,10 +187,9 @@ func Evaluate(answers []Answer) report.Result {
 		v5 = append(v5, "run pihole -b _dns.resolver.arpa (v5 has no setting for it)")
 	}
 	if len(v5) > 0 {
-		res.Fix += " On Pi-hole v5: " + strings.Join(v5, "; ") + "; or better, update to v6."
+		fix += " On Pi-hole v5: " + strings.Join(v5, "; ") + "; or better, update to v6."
 	}
-	res.Fix += " Other DNS filters need these names answered with NXDOMAIN, not blocked to 0.0.0.0."
-	return res
+	return fix + " Other DNS filters need these names answered with NXDOMAIN, not blocked to 0.0.0.0."
 }
 
 func trimDot(s string) string {

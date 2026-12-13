@@ -82,8 +82,11 @@ DHCPv4 server is a warning even when all of them hand out Pi-hole.
 
 Check 6 treats NXDOMAIN, SERVFAIL and an empty answer as negative. A canary
 blocked to `0.0.0.0` by a list is a warning: clients only respect a negative
-answer. Besides the three names above it asks `_dns.resolver.arpa` (SVCB),
-used by Windows 11 and Apple devices to discover encrypted DNS.
+answer. Any other error code, usually REFUSED from Pi-hole's rate limit or
+listening mode, is a warning too: clients take it as negative, but Pi-hole
+should answer the query. Besides the three names above it asks
+`_dns.resolver.arpa` (SVCB), used by Windows 11 and Apple devices to discover
+encrypted DNS.
 
 Check 7 resolves a random name under `.test` through the system resolver and
 looks for it in Pi-hole's query log.
