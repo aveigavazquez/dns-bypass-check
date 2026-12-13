@@ -51,6 +51,9 @@ sudo ./dns-bypass-check -pihole 192.168.1.2,fd00::2
 sudo ./dns-bypass-check -api http://pi.hole/api -api-password-file ~/pihole-app-password
 ```
 
+- Without `-pihole` the tool takes this machine's addresses as Pi-hole's, and
+  stops with an error if nothing answers DNS on them: on any other machine,
+  pass Pi-hole's addresses.
 - List every Pi-hole you run with `-pihole`; otherwise a second Pi-hole is
   reported as a foreign DNS server.
 - Run it from a regular device too: firewalls often let the Pi-hole machine

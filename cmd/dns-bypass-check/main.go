@@ -19,6 +19,7 @@ import (
 	"github.com/aveigavazquez/dns-bypass-check/internal/apicheck"
 	"github.com/aveigavazquez/dns-bypass-check/internal/canary"
 	"github.com/aveigavazquez/dns-bypass-check/internal/dhcpcheck"
+	"github.com/aveigavazquez/dns-bypass-check/internal/dnsreach"
 	"github.com/aveigavazquez/dns-bypass-check/internal/egress"
 	"github.com/aveigavazquez/dns-bypass-check/internal/ra"
 	"github.com/aveigavazquez/dns-bypass-check/internal/report"
@@ -83,6 +84,15 @@ func run() int {
 	}
 
 	ctx := context.Background()
+	// Without -pihole the tool assumes it runs on the Pi-hole host. Make sure
+	// something answers DNS here before judging the network against these
+	// addresses: on any other machine every result would be wrong.
+	if *piholeArg == "" {
+		if err := checkDefaultPihole(pihole, dnsreach.Ask(ctx, pihole, ifi.Name, *timeout)); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return exitError
+		}
+	}
 	onHost := egress.IsLocal(pihole)
 
 	// Everything runs at once; the slowest part is listening for answers.
@@ -270,6 +280,17 @@ func piholeAddrs(arg string, ifi *net.Interface) ([]netip.Addr, error) {
 		return nil, fmt.Errorf("interface %s has no addresses, pass -pihole", ifi.Name)
 	}
 	return out, nil
+}
+
+// checkDefaultPihole returns an error when none of this machine's addresses,
+// used as Pi-hole's because -pihole was not given, answers DNS: Pi-hole
+// doesn't run here, and the checks would report the real Pi-hole as foreign.
+func checkDefaultPihole(addrs []netip.Addr, replies []dnsreach.Reply) error {
+	if dnsreach.AnyAnswered(replies) {
+		return nil
+	}
+	return fmt.Errorf("nothing answers DNS on this machine (%s), so Pi-hole doesn't run here.\n"+
+		"Run the tool on the Pi-hole host, or tell it where Pi-hole is: -pihole <address>[,<address>...]", joinAddrs(addrs))
 }
 
 func joinAddrs(addrs []netip.Addr) string {
