@@ -119,7 +119,7 @@ func run() int {
 	})
 	parallel(func() { offers6, v6Err = dhcpcheck.Inform6(ctx, ifi, *wait) })
 	parallel(func() { offers4, v4Err = dhcpcheck.Discover4(ctx, ifi, *wait) })
-	parallel(func() { plain = egress.ProbePlain(ctx, egress.Resolvers, *timeout) })
+	parallel(func() { plain = egress.ProbePlain(ctx, egress.Resolvers, pihole, *timeout) })
 	parallel(func() { dot = egress.ProbeTLS(ctx, egress.Resolvers, *timeout) })
 	parallel(func() { canaries = canary.Query(ctx, preferIPv4(pihole), canary.Names, *timeout) })
 	parallel(func() {

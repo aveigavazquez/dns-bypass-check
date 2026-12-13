@@ -1,8 +1,12 @@
 package egress
 
 import (
+	"net"
+	"net/netip"
 	"strings"
 	"testing"
+
+	"github.com/miekg/dns"
 
 	"github.com/aveigavazquez/dns-bypass-check/internal/report"
 )
@@ -76,6 +80,36 @@ func TestEvaluatePlain(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := EvaluatePlain(tt.probes, tt.onHost)
 			check(t, got, tt.want, tt.wantDetails, tt.noDetails)
+		})
+	}
+}
+
+func TestPlainOutcome(t *testing.T) {
+	isPihole := map[netip.Addr]bool{netip.MustParseAddr("192.168.1.145"): true}
+	answer := func(rcode int, ips ...string) *dns.Msg {
+		m := new(dns.Msg)
+		m.Rcode = rcode
+		for _, ip := range ips {
+			m.Answer = append(m.Answer, &dns.A{Hdr: dns.RR_Header{Name: probeName, Rrtype: dns.TypeA, Class: dns.ClassINET}, A: net.ParseIP(ip)})
+		}
+		return m
+	}
+	tests := []struct {
+		name string
+		resp *dns.Msg
+		want Outcome
+	}{
+		{"public resolver: NXDOMAIN", answer(dns.RcodeNameError), Reachable},
+		{"redirected to Pi-hole", answer(dns.RcodeSuccess, "192.168.1.145"), Intercepted},
+		{"ISP rewrites NXDOMAIN to its search page", answer(dns.RcodeSuccess, "92.242.132.24"), Reachable},
+		{"NOERROR without records", answer(dns.RcodeSuccess), Reachable},
+		{"REFUSED", answer(dns.RcodeRefused), Reachable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := plainOutcome(tt.resp, isPihole); got != tt.want {
+				t.Errorf("plainOutcome = %d, want %d", got, tt.want)
+			}
 		})
 	}
 }
