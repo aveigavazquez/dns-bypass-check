@@ -5,7 +5,7 @@ your Android phone, smart TV or Chromecast, queries missing from Pi-hole's
 log, or Pi-hole working on IPv4 but not with IPv6? Then something on your
 network is letting devices use another DNS server and **bypass Pi-hole**.
 
-`dns-bypass-check` runs seven read-only checks on your network, finds each
+`dns-bypass-check` runs eight read-only checks on your network, finds each
 way around Pi-hole, and tells you **why** it is open and **how to close it**.
 
 > Early version: tested on a few home networks so far. Reports of wrong
@@ -15,6 +15,7 @@ way around Pi-hole, and tells you **why** it is open and **how to close it**.
 
 | # | Bypass | Typical symptom |
 |---|---|---|
+| 0 | **Pi-hole doesn't answer** on one of its addresses (another service holds port 53, a firewall, its listening mode) | "DNS server failure" in the web interface; devices fall back to their other DNS server |
 | 1 | The router advertises its own DNS server over **IPv6** (RDNSS in Router Advertisements) | Ads on Android phones even though DHCP hands out Pi-hole |
 | 2 | **DHCPv6** hands out a DNS server that is not Pi-hole | Windows or macOS laptops skip Pi-hole on IPv6 |
 | 3 | **DHCP** hands out a second DNS server (often 8.8.8.8 or the router), or there are two DHCP servers | Blocking works only some of the time |

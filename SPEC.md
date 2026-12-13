@@ -31,6 +31,7 @@ around it, the tool explains how to close it.
 
 | # | Check | How | Fails when | Privileges |
 |---|---|---|---|---|
+| 0 | Pi-hole answers DNS | Asks `pi.hole` on each of Pi-hole's addresses | An address gives no answer or REFUSED: devices given it fall back to their other DNS server | No |
 | 1 | DNS advertised over IPv6 (RA/RDNSS) | Sends a Router Solicitation and collects Router Advertisements for a few seconds; reads the RDNSS option and the M/O flags | Any RDNSS server is not a Pi-hole address | CAP_NET_RAW |
 | 2 | DNS over DHCPv6 | If an RA carries M or O: Information-Request and option 23 | Any DNS server is not Pi-hole | CAP_NET_RAW |
 | 3 | DNS over DHCPv4 | DHCPDISCOVER without requesting an address; reads option 6 from every OFFER (also spots a second DHCP server) | Any DNS server is not Pi-hole | CAP_NET_RAW |
@@ -72,7 +73,14 @@ Summary: 2 open, 0 warning, 4 OK, 1 skipped.
 
 ## Status
 
-All seven checks are implemented.
+All checks are implemented.
+
+Check 0 runs before the others and tells apart why an address doesn't
+answer: connection refused (nothing listens on port 53: FTL is down or another
+service holds the port), a timeout (a firewall), REFUSED (rate limit or
+listening mode). An address this machine has no route to is not tested. If no
+address answers, the tool stops: the other checks judge the network against
+those addresses.
 
 Checks 2 and 3 never take a lease: check 3 stops after DHCPDISCOVER/OFFER and
 check 2 sends an Information-Request. A DHCPv6 server handing out a foreign

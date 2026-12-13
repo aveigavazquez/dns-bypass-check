@@ -44,6 +44,16 @@ func TestCheckDefaultPihole(t *testing.T) {
 	}
 }
 
+func TestUnreachablePihole(t *testing.T) {
+	reach := dnsreach.Evaluate([]dnsreach.Reply{{Addr: netip.MustParseAddr("192.168.1.145"), Err: errors.New("boom")}})
+	msg := unreachablePihole(reach).Error()
+	for _, want := range []string{"-pihole", "192.168.1.145: no answer (boom)", "Fix: "} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message %q does not mention %q", msg, want)
+		}
+	}
+}
+
 func TestForeignServers(t *testing.T) {
 	ph := netip.MustParseAddr("192.168.1.145")
 	router := netip.MustParseAddr("192.168.1.1")

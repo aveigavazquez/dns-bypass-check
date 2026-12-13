@@ -84,14 +84,20 @@ func run() int {
 	}
 
 	ctx := context.Background()
-	// Without -pihole the tool assumes it runs on the Pi-hole host. Make sure
-	// something answers DNS here before judging the network against these
-	// addresses: on any other machine every result would be wrong.
+	// Check 0 runs first: the other checks judge the network against these
+	// addresses, which means nothing if Pi-hole doesn't answer on any of them.
+	replies := dnsreach.Ask(ctx, pihole, ifi.Name, *timeout)
+	reach := dnsreach.Evaluate(replies)
 	if *piholeArg == "" {
-		if err := checkDefaultPihole(pihole, dnsreach.Ask(ctx, pihole, ifi.Name, *timeout)); err != nil {
+		// Without -pihole the tool assumes it runs on the Pi-hole host: on
+		// any other machine every result would be wrong.
+		if err := checkDefaultPihole(pihole, replies); err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			return exitError
 		}
+	} else if !dnsreach.AnyAnswered(replies) {
+		fmt.Fprintln(os.Stderr, "error:", unreachablePihole(reach))
+		return exitError
 	}
 	onHost := egress.IsLocal(pihole)
 
@@ -133,7 +139,8 @@ func run() int {
 	pihole = append(pihole, found.Pihole...)
 	forwards := found.Forwarders
 
-	results := make([]report.Result, 0, 7)
+	results := make([]report.Result, 0, 8)
+	results = append(results, reach)
 	if raErr != nil {
 		results = append(results, skipped(1, "DNS advertised over IPv6 (Router Advertisements)", raErr))
 	} else {
@@ -325,6 +332,20 @@ func checkDefaultPihole(addrs []netip.Addr, replies []dnsreach.Reply) error {
 	}
 	return fmt.Errorf("nothing answers DNS on this machine (%s), so Pi-hole doesn't run here.\n"+
 		"Run the tool on the Pi-hole host, or tell it where Pi-hole is: -pihole <address>[,<address>...]", joinAddrs(addrs))
+}
+
+// unreachablePihole explains why the run stops when none of the addresses
+// given with -pihole answers DNS.
+func unreachablePihole(reach report.Result) error {
+	var b strings.Builder
+	b.WriteString("Pi-hole doesn't answer DNS on any address given with -pihole, so the other checks can't run.")
+	for _, d := range reach.Details {
+		b.WriteString("\n  - " + d)
+	}
+	if reach.Fix != "" {
+		b.WriteString("\nFix: " + reach.Fix)
+	}
+	return errors.New(b.String())
 }
 
 func joinAddrs(addrs []netip.Addr) string {
