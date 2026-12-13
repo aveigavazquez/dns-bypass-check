@@ -62,12 +62,17 @@ type Probe struct {
 }
 
 // probeName only exists on Pi-hole, which answers it with its own address. A
-// public resolver answers NXDOMAIN, so an answer with records means the query
-// was redirected to Pi-hole.
+// public resolver answers NXDOMAIN, so an answer with one of Pi-hole's
+// addresses means the query was redirected to Pi-hole.
 const probeName = "pi.hole."
 
 // ProbePlain queries every resolver over UDP and TCP port 53, in parallel.
-func ProbePlain(ctx context.Context, resolvers []Resolver, timeout time.Duration) []Probe {
+// pihole holds Pi-hole's addresses, to recognise a redirected query.
+func ProbePlain(ctx context.Context, resolvers []Resolver, pihole []netip.Addr, timeout time.Duration) []Probe {
+	isPihole := map[netip.Addr]bool{}
+	for _, a := range pihole {
+		isPihole[a.WithZone("")] = true
+	}
 	var jobs []Probe
 	for _, r := range resolvers {
 		jobs = append(jobs, Probe{Resolver: r, Transport: "UDP"}, Probe{Resolver: r, Transport: "TCP"})
@@ -78,15 +83,37 @@ func ProbePlain(ctx context.Context, resolvers []Resolver, timeout time.Duration
 		c := &dns.Client{Net: strings.ToLower(p.Transport), Timeout: timeout}
 		addr := net.JoinHostPort(p.Resolver.Addr.String(), "53")
 		resp, _, err := c.ExchangeContext(ctx, msg, addr)
-		switch {
-		case err != nil:
+		if err != nil {
 			p.Outcome = classify(err)
-		case resp.Rcode == dns.RcodeSuccess && len(resp.Answer) > 0:
-			p.Outcome = Intercepted
-		default:
-			p.Outcome = Reachable
+			return
 		}
+		p.Outcome = plainOutcome(resp, isPihole)
 	})
+}
+
+// plainOutcome judges an answer to probeName. Only an answer with one of
+// Pi-hole's addresses shows a redirect to Pi-hole: some ISPs answer unknown
+// names with the address of their own search page, which still means the
+// public resolver (or the ISP's) was reached.
+func plainOutcome(resp *dns.Msg, isPihole map[netip.Addr]bool) Outcome {
+	if resp.Rcode != dns.RcodeSuccess {
+		return Reachable
+	}
+	for _, rr := range resp.Answer {
+		var ip net.IP
+		switch r := rr.(type) {
+		case *dns.A:
+			ip = r.A
+		case *dns.AAAA:
+			ip = r.AAAA
+		default:
+			continue
+		}
+		if a, ok := netip.AddrFromSlice(ip); ok && isPihole[a.Unmap()] {
+			return Intercepted
+		}
+	}
+	return Reachable
 }
 
 // ProbeTLS opens a TLS connection to every resolver on port 853, in parallel.

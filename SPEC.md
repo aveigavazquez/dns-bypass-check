@@ -110,7 +110,9 @@ Check 7 resolves a random name under `.test` through the system resolver and
 looks for it in Pi-hole's query log.
 
 Check 4 asks each public resolver for `pi.hole`, a name only Pi-hole answers
-with an address: an answer with records means the network redirects port 53
-to Pi-hole, which counts as OK. A resolver this machine has no route to (for
+with an address: an answer with one of Pi-hole's addresses means the network
+redirects port 53 to Pi-hole, which counts as OK. Any other answer, such as an
+ISP that rewrites unknown names to its own search page, means the resolver was
+reached. A resolver this machine has no route to (for
 example IPv6 on an IPv4-only host) is reported as not tested, while an ICMP
 unreachable from a router on the way counts as blocked.
