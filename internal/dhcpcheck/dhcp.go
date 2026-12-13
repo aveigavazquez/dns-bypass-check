@@ -107,20 +107,34 @@ func Inform6(ctx context.Context, ifi *net.Interface, wait time.Duration) ([]Off
 	return sorted(seen), nil
 }
 
-// Evaluate4 turns the DHCPv4 offers into the result of check 3.
-func Evaluate4(offers []Offer, pihole []netip.Addr, wait time.Duration) report.Result {
+// forwardSummary and forwardFix describe a DNS server that passes every query
+// on to Pi-hole, such as a router with Pi-hole as its upstream DNS server.
+const (
+	forwardSummary = "Devices get a DNS server that forwards to Pi-hole: ads are blocked, but Pi-hole sees every query as coming from that server."
+	forwardFix     = "Nothing bypasses Pi-hole here. To see and filter each device separately (statistics, groups, per-client lists), hand out Pi-hole's own address instead, if the router allows it."
+	// rebindHint covers a router that forwards to Pi-hole but hides it.
+	rebindHint = " If a listed address is a router that forwards to Pi-hole, its DNS rebind protection may hide that: allow pi.hole as an exception there and run the tool again."
+)
+
+// Evaluate4 turns the DHCPv4 offers into the result of check 3. forwards
+// holds the DNS servers found to forward queries to Pi-hole.
+func Evaluate4(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, wait time.Duration) report.Result {
 	res := report.Result{ID: 3, Name: "DNS handed out over DHCPv4"}
 	if len(offers) == 0 {
 		res.Status = report.Skipped
 		res.Summary = fmt.Sprintf("No DHCPv4 server answered in %s (static addressing, or the DHCP server runs on this machine).", wait)
 		return res
 	}
-	foreign, empty := judge(offers, pihole, &res)
+	foreign, forwarded, empty := judge(offers, pihole, forwards, &res)
 	switch {
 	case foreign:
 		res.Status = report.Open
 		res.Summary = "Devices get a DNS server from DHCP that is not Pi-hole, and may use it instead of Pi-hole at any time."
-		res.Fix = "In the router's LAN / DHCP settings, set Pi-hole's address as the only DNS server; a secondary one such as 8.8.8.8 is used whenever a device feels like it. If the router can't, turn its DHCP server off and enable Pi-hole's. If a listed address is a second Pi-hole, pass it with -pihole."
+		res.Fix = "In the router's LAN / DHCP settings, set Pi-hole's address as the only DNS server; a secondary one such as 8.8.8.8 is used whenever a device feels like it. If the router can't, turn its DHCP server off and enable Pi-hole's. If a listed address is a second Pi-hole, pass it with -pihole." + rebindHint
+	case forwarded:
+		res.Status = report.Warn
+		res.Summary = forwardSummary
+		res.Fix = forwardFix
 	case empty:
 		res.Status = report.Warn
 		res.Summary = "A DHCP server hands out no DNS server at all."
@@ -144,20 +158,26 @@ func Evaluate4(offers []Offer, pihole []netip.Addr, wait time.Duration) report.R
 // ask DHCPv6 for DNS when a router sets the M or O flag, so a foreign server
 // nobody is told to use is a warning, not an open path. raKnown says whether
 // check 1 could listen for Router Advertisements at all.
-func Evaluate6(offers []Offer, pihole []netip.Addr, raKnown, managedOrOther bool, wait time.Duration) report.Result {
+func Evaluate6(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, raKnown, managedOrOther bool, wait time.Duration) report.Result {
 	res := report.Result{ID: 2, Name: "DNS handed out over DHCPv6"}
 	if len(offers) == 0 {
 		res.Status = report.OK
 		res.Summary = fmt.Sprintf("No DHCPv6 server answered in %s.", wait)
 		return res
 	}
-	foreign, _ := judge(offers, pihole, &res)
+	foreign, forwarded, _ := judge(offers, pihole, forwards, &res)
+	if !foreign && forwarded {
+		res.Status = report.Warn
+		res.Summary = forwardSummary
+		res.Fix = forwardFix
+		return res
+	}
 	if !foreign {
 		res.Status = report.OK
 		res.Summary = "Every DHCPv6 server hands out only Pi-hole."
 		return res
 	}
-	fix := "In the router's IPv6 / DHCPv6 settings, hand out Pi-hole's IPv6 address as DNS server, or turn DHCPv6 off. If a listed address is a second Pi-hole, pass it with -pihole."
+	fix := "In the router's IPv6 / DHCPv6 settings, hand out Pi-hole's IPv6 address as DNS server, or turn DHCPv6 off. If a listed address is a second Pi-hole, pass it with -pihole." + rebindHint
 	if raKnown && !managedOrOther {
 		res.Status = report.Warn
 		res.Summary = "A DHCPv6 server hands out a DNS server that is not Pi-hole, but no router tells devices to use DHCPv6 right now."
@@ -170,17 +190,23 @@ func Evaluate6(offers []Offer, pihole []netip.Addr, raKnown, managedOrOther bool
 	return res
 }
 
-// judge appends one detail per server and reports whether any server hands
-// out a non-Pi-hole DNS server or none at all.
-func judge(offers []Offer, pihole []netip.Addr, res *report.Result) (foreign, empty bool) {
+// judge appends the details for each server and reports whether any server
+// hands out a DNS server that is not Pi-hole (foreign), one that forwards to
+// Pi-hole (forwarded), or none at all (empty).
+func judge(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, res *report.Result) (foreign, forwarded, empty bool) {
 	isPihole := map[netip.Addr]bool{}
 	for _, a := range pihole {
 		isPihole[a.WithZone("")] = true
 	}
 	for _, o := range offers {
-		var bad []string
+		var bad, fwd []string
 		for _, d := range o.DNS {
-			if !isPihole[d.WithZone("")] {
+			d = d.WithZone("")
+			switch {
+			case isPihole[d]:
+			case forwards[d]:
+				fwd = append(fwd, d.String())
+			default:
 				bad = append(bad, d.String())
 			}
 		}
@@ -191,11 +217,15 @@ func judge(offers []Offer, pihole []netip.Addr, res *report.Result) (foreign, em
 		case len(bad) > 0:
 			foreign = true
 			res.Details = append(res.Details, fmt.Sprintf("server %s hands out %s, which is not Pi-hole", o.Server, strings.Join(bad, ", ")))
-		default:
+		case len(fwd) == 0:
 			res.Details = append(res.Details, fmt.Sprintf("server %s hands out only Pi-hole (%s)", o.Server, join(o.DNS)))
 		}
+		if len(fwd) > 0 {
+			forwarded = true
+			res.Details = append(res.Details, fmt.Sprintf("server %s hands out %s, which forwards to Pi-hole: Pi-hole sees those queries as coming from it", o.Server, strings.Join(fwd, ", ")))
+		}
 	}
-	return foreign, empty
+	return foreign, forwarded, empty
 }
 
 func deadline(ctx context.Context, wait time.Duration) time.Time {

@@ -83,3 +83,55 @@ func TestAnyAnswered(t *testing.T) {
 		t.Error("one answer: want true")
 	}
 }
+
+// servePiHole starts a DNS server on loopback that answers pi.hole A
+// queries with ips (NXDOMAIN when there are none) and AAAA with no records.
+func servePiHole(t *testing.T, ips ...string) uint16 {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &dns.Server{PacketConn: pc, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+		m := new(dns.Msg)
+		m.SetReply(r)
+		if len(ips) == 0 {
+			m.Rcode = dns.RcodeNameError
+		} else if r.Question[0].Qtype == dns.TypeA {
+			for _, ip := range ips {
+				m.Answer = append(m.Answer, &dns.A{Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.ParseIP(ip)})
+			}
+		}
+		_ = w.WriteMsg(m)
+	})}
+	go func() { _ = srv.ActivateAndServe() }()
+	t.Cleanup(func() { _ = srv.Shutdown() })
+	return uint16(pc.LocalAddr().(*net.UDPAddr).Port)
+}
+
+func TestInspect(t *testing.T) {
+	pihole := []netip.Addr{netip.MustParseAddr("192.168.1.145"), netip.MustParseAddr("fd00::145")}
+	server := loopback[0] // every test server listens on 127.0.0.1
+	tests := []struct {
+		name               string
+		port               uint16
+		forwards, isPihole bool
+	}{
+		{"router forwards to Pi-hole", servePiHole(t, "192.168.1.145"), true, false},
+		{"Pi-hole itself on an address that wasn't given", servePiHole(t, "127.0.0.1", "192.168.1.145"), false, true},
+		{"ISP resolver: NXDOMAIN for pi.hole", servePiHole(t), false, false},
+		{"another Pi-hole answers with its own address", servePiHole(t, "127.0.0.1"), false, false},
+		{"nothing listening", freePort(t), false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := inspect(context.Background(), loopback, "", tt.port, pihole, time.Second)
+			if got.Forwarders[server] != tt.forwards {
+				t.Errorf("forwards = %v, want %v", got.Forwarders[server], tt.forwards)
+			}
+			if isPihole := len(got.Pihole) == 1 && got.Pihole[0] == server; isPihole != tt.isPihole {
+				t.Errorf("Pihole = %v, want server listed: %v", got.Pihole, tt.isPihole)
+			}
+		})
+	}
+}

@@ -18,6 +18,9 @@ var (
 		netip.MustParseAddr("fe80::145"),
 	}
 	isp = netip.MustParseAddr("2a01:db8::53")
+	// fritz is a router's own address; it forwards every query to Pi-hole.
+	fritz    = netip.MustParseAddr("fd00::1")
+	forwards = map[netip.Addr]bool{fritz: true}
 )
 
 func TestEvaluate(t *testing.T) {
@@ -70,6 +73,18 @@ func TestEvaluate(t *testing.T) {
 			wantDetail: "router fe80::2",
 		},
 		{
+			name:       "router advertises itself and forwards to Pi-hole",
+			ads:        []Advert{{Router: router, DNS: []netip.Addr{fritz}}},
+			want:       report.Warn,
+			wantDetail: "fd00::1, which forwards to Pi-hole",
+		},
+		{
+			name:       "forwarding router next to the ISP resolver",
+			ads:        []Advert{{Router: router, DNS: []netip.Addr{fritz, isp}}},
+			want:       report.Open,
+			wantDetail: "2a01:db8::53, which is not Pi-hole",
+		},
+		{
 			name:       "DHCPv6 flags are pointed out",
 			ads:        []Advert{{Router: router, Other: true}},
 			want:       report.OK,
@@ -78,11 +93,11 @@ func TestEvaluate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Evaluate(tt.ads, pihole, 3*time.Second)
+			got := Evaluate(tt.ads, pihole, forwards, 3*time.Second)
 			if got.Status != tt.want {
 				t.Fatalf("status = %s, want %s (%+v)", got.Status, tt.want, got)
 			}
-			if tt.want == report.Open && got.Fix == "" {
+			if (tt.want == report.Open || tt.want == report.Warn) && got.Fix == "" {
 				t.Errorf("open result has no fix")
 			}
 			if tt.wantDetail != "" && !strings.Contains(strings.Join(got.Details, "\n"), tt.wantDetail) {

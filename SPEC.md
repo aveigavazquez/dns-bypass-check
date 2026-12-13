@@ -80,6 +80,16 @@ DNS server is OPEN only when a router sets the M or O flag (or check 1 could
 not listen); otherwise no client asks it, and it is a warning. More than one
 DHCPv4 server is a warning even when all of them hand out Pi-hole.
 
+Every DNS server that checks 1 to 3 find and that is not Pi-hole is asked for
+`pi.hole`, which only Pi-hole answers, with its own addresses. If the answer
+holds one of Pi-hole's addresses and the server's own, the server is Pi-hole
+on an address that wasn't given, and it counts as Pi-hole. If it holds one of
+Pi-hole's addresses only, the server forwards to Pi-hole, like a router set up
+with Pi-hole as its upstream DNS server: the check is then a warning instead
+of OPEN, since nothing bypasses Pi-hole, but Pi-hole sees all those queries as
+coming from the router. A router whose DNS rebind protection drops private
+addresses hides this and stays OPEN; the fix says so.
+
 Check 6 treats NXDOMAIN, SERVFAIL and an empty answer as negative. A canary
 blocked to `0.0.0.0` by a list is a warning: clients only respect a negative
 answer. Any other error code, usually REFUSED from Pi-hole's rate limit or

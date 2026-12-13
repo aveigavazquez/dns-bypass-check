@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aveigavazquez/dns-bypass-check/internal/dhcpcheck"
 	"github.com/aveigavazquez/dns-bypass-check/internal/dnsreach"
+	"github.com/aveigavazquez/dns-bypass-check/internal/ra"
 )
 
 func TestCheckDefaultPihole(t *testing.T) {
@@ -39,5 +41,26 @@ func TestCheckDefaultPihole(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestForeignServers(t *testing.T) {
+	ph := netip.MustParseAddr("192.168.1.145")
+	router := netip.MustParseAddr("192.168.1.1")
+	fritz := netip.MustParseAddr("fd00::1")
+	google := netip.MustParseAddr("8.8.8.8")
+	ads := []ra.Advert{{DNS: []netip.Addr{fritz}}}
+	v6 := []dhcpcheck.Offer{{DNS: []netip.Addr{fritz.WithZone("eth0")}}}
+	v4 := []dhcpcheck.Offer{{DNS: []netip.Addr{ph, router}}, {DNS: []netip.Addr{router, google}}}
+
+	got := foreignServers([]netip.Addr{ph}, ads, v6, v4)
+	want := []netip.Addr{fritz, router, google}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
 	}
 }
