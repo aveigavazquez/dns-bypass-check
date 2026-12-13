@@ -127,21 +127,27 @@ func run() int {
 	})
 	wg.Wait()
 
+	// A DNS server that looks foreign may be Pi-hole on an address that
+	// wasn't given, or a router that passes every query on to Pi-hole.
+	found := dnsreach.Inspect(ctx, foreignServers(pihole, ads, offers6, offers4), ifi.Name, pihole, *timeout)
+	pihole = append(pihole, found.Pihole...)
+	forwards := found.Forwarders
+
 	results := make([]report.Result, 0, 7)
 	if raErr != nil {
 		results = append(results, skipped(1, "DNS advertised over IPv6 (Router Advertisements)", raErr))
 	} else {
-		results = append(results, ra.Evaluate(ads, pihole, *wait))
+		results = append(results, ra.Evaluate(ads, pihole, forwards, *wait))
 	}
 	if v6Err != nil {
 		results = append(results, skipped(2, "DNS handed out over DHCPv6", v6Err))
 	} else {
-		results = append(results, dhcpcheck.Evaluate6(offers6, pihole, raErr == nil, managedOrOther(ads), *wait))
+		results = append(results, dhcpcheck.Evaluate6(offers6, pihole, forwards, raErr == nil, managedOrOther(ads), *wait))
 	}
 	if v4Err != nil {
 		results = append(results, skipped(3, "DNS handed out over DHCPv4", v4Err))
 	} else {
-		results = append(results, dhcpcheck.Evaluate4(offers4, pihole, *wait))
+		results = append(results, dhcpcheck.Evaluate4(offers4, pihole, forwards, *wait))
 	}
 	results = append(results,
 		egress.EvaluatePlain(plain, onHost),
@@ -198,6 +204,34 @@ func skipped(id int, name string, err error) report.Result {
 		res.Summary = "Could not run: " + err.Error()
 	}
 	return res
+}
+
+// foreignServers lists, once each, the DNS servers that Router Advertisements
+// and DHCP hand out and that are not Pi-hole.
+func foreignServers(pihole []netip.Addr, ads []ra.Advert, offers ...[]dhcpcheck.Offer) []netip.Addr {
+	seen := map[netip.Addr]bool{}
+	for _, a := range pihole {
+		seen[a.WithZone("")] = true
+	}
+	var out []netip.Addr
+	add := func(addrs []netip.Addr) {
+		for _, a := range addrs {
+			a = a.WithZone("")
+			if !seen[a] {
+				seen[a] = true
+				out = append(out, a)
+			}
+		}
+	}
+	for _, ad := range ads {
+		add(ad.DNS)
+	}
+	for _, list := range offers {
+		for _, o := range list {
+			add(o.DNS)
+		}
+	}
+	return out
 }
 
 func managedOrOther(ads []ra.Advert) bool {

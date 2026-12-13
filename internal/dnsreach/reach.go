@@ -72,3 +72,90 @@ func AnyAnswered(replies []Reply) bool {
 	}
 	return false
 }
+
+// Found is what asking the foreign DNS servers for pi.hole revealed.
+type Found struct {
+	// Forwarders pass queries on to Pi-hole, as a router set up with
+	// Pi-hole as its upstream DNS server does.
+	Forwarders map[netip.Addr]bool
+	// Pihole are more addresses of Pi-hole itself, which were not given.
+	Pihole []netip.Addr
+}
+
+// Inspect asks every server for pi.hole. Only Pi-hole answers that name with
+// its own addresses, including the one the query reached it on; any other
+// resolver answers NXDOMAIN. So an answer that contains one of Pi-hole's
+// addresses comes from Pi-hole: directly when it also contains the server's
+// own address, through a forwarder otherwise. A router with DNS rebind
+// protection drops the private addresses and is not detected.
+func Inspect(ctx context.Context, servers []netip.Addr, zone string, pihole []netip.Addr, timeout time.Duration) Found {
+	return inspect(ctx, servers, zone, 53, pihole, timeout)
+}
+
+func inspect(ctx context.Context, servers []netip.Addr, zone string, port uint16, pihole []netip.Addr, timeout time.Duration) Found {
+	isPihole := map[netip.Addr]bool{}
+	for _, a := range pihole {
+		isPihole[a.WithZone("")] = true
+	}
+	answers := make([]map[netip.Addr]bool, len(servers))
+	var wg sync.WaitGroup
+	for i, s := range servers {
+		wg.Add(1)
+		go func(i int, s netip.Addr) {
+			defer wg.Done()
+			host := s
+			if host.Is6() && host.IsLinkLocalUnicast() && zone != "" {
+				host = host.WithZone(zone)
+			}
+			addr := net.JoinHostPort(host.String(), strconv.Itoa(int(port)))
+			c := &dns.Client{Net: "udp", Timeout: timeout}
+			got := map[netip.Addr]bool{}
+			for _, qtype := range []uint16{dns.TypeA, dns.TypeAAAA} {
+				msg := new(dns.Msg)
+				msg.SetQuestion(queryName, qtype)
+				if resp, _, err := c.ExchangeContext(ctx, msg, addr); err == nil {
+					addresses(resp, got)
+				}
+			}
+			answers[i] = got
+		}(i, s)
+	}
+	wg.Wait()
+
+	found := Found{Forwarders: map[netip.Addr]bool{}}
+	for i, s := range servers {
+		toPihole := false
+		for a := range answers[i] {
+			toPihole = toPihole || isPihole[a]
+		}
+		switch {
+		case !toPihole:
+		case answers[i][s.WithZone("")]:
+			found.Pihole = append(found.Pihole, s.WithZone(""))
+		default:
+			found.Forwarders[s.WithZone("")] = true
+		}
+	}
+	return found
+}
+
+// addresses adds the A and AAAA records of a successful answer to into.
+func addresses(resp *dns.Msg, into map[netip.Addr]bool) {
+	if resp.Rcode != dns.RcodeSuccess {
+		return
+	}
+	for _, rr := range resp.Answer {
+		var ip net.IP
+		switch r := rr.(type) {
+		case *dns.A:
+			ip = r.A
+		case *dns.AAAA:
+			ip = r.AAAA
+		default:
+			continue
+		}
+		if a, ok := netip.AddrFromSlice(ip); ok {
+			into[a.Unmap()] = true
+		}
+	}
+}

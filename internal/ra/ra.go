@@ -133,8 +133,9 @@ func Collect(ctx context.Context, ifi *net.Interface, wait time.Duration) ([]Adv
 }
 
 // Evaluate turns the collected advertisements into a result. pihole holds
-// every address Pi-hole answers on.
-func Evaluate(ads []Advert, pihole []netip.Addr, wait time.Duration) report.Result {
+// every address Pi-hole answers on; forwards holds the DNS servers found to
+// forward queries to Pi-hole.
+func Evaluate(ads []Advert, pihole []netip.Addr, forwards map[netip.Addr]bool, wait time.Duration) report.Result {
 	res := report.Result{ID: checkID, Name: checkName}
 	if len(ads) == 0 {
 		res.Status = report.OK
@@ -148,24 +149,32 @@ func Evaluate(ads []Advert, pihole []netip.Addr, wait time.Duration) report.Resu
 	}
 
 	var foreign []string
-	dhcpv6 := false
+	dhcpv6, forwarded := false, false
 	for _, ad := range ads {
 		dhcpv6 = dhcpv6 || ad.Managed || ad.Other
-		var bad, good []netip.Addr
+		var bad, good, fwd []netip.Addr
 		for _, s := range ad.DNS {
-			if isPihole[s] {
+			switch {
+			case isPihole[s]:
 				good = append(good, s)
-			} else {
+			case forwards[s]:
+				fwd = append(fwd, s)
+			default:
 				bad = append(bad, s)
 			}
 		}
 		switch {
 		case len(bad) > 0:
 			foreign = append(foreign, fmt.Sprintf("router %s advertises %s, which is not Pi-hole", ad.Router, joinAddrs(bad)))
+		case len(fwd) > 0:
 		case len(good) > 0:
 			res.Details = append(res.Details, fmt.Sprintf("router %s advertises only Pi-hole (%s)", ad.Router, joinAddrs(good)))
 		default:
 			res.Details = append(res.Details, fmt.Sprintf("router %s advertises no DNS server", ad.Router))
+		}
+		if len(fwd) > 0 {
+			forwarded = true
+			res.Details = append(res.Details, fmt.Sprintf("router %s advertises %s, which forwards to Pi-hole: Pi-hole sees those queries as coming from it", ad.Router, joinAddrs(fwd)))
 		}
 	}
 	if dhcpv6 {
@@ -176,7 +185,13 @@ func Evaluate(ads []Advert, pihole []netip.Addr, wait time.Duration) report.Resu
 		res.Status = report.Open
 		res.Summary = "Devices that use IPv6 (every Android phone, most others) get a DNS server that is not Pi-hole."
 		res.Details = append(foreign, res.Details...)
-		res.Fix = "In the router's IPv6 / LAN settings, stop announcing a DNS server in Router Advertisements (often called RDNSS or \"DNS via RA\"), or announce Pi-hole's IPv6 address instead. If the router allows neither, turn off its IPv6 Router Advertisements and let another device send them, or disable IPv6 on the LAN."
+		res.Fix = "In the router's IPv6 / LAN settings, stop announcing a DNS server in Router Advertisements (often called RDNSS or \"DNS via RA\"), or announce Pi-hole's IPv6 address instead. If the router allows neither, turn off its IPv6 Router Advertisements and let another device send them, or disable IPv6 on the LAN. If a listed address is a router that forwards to Pi-hole, its DNS rebind protection may hide that: allow pi.hole as an exception there and run the tool again."
+		return res
+	}
+	if forwarded {
+		res.Status = report.Warn
+		res.Summary = "Devices that use IPv6 get a DNS server that forwards to Pi-hole: ads are blocked, but Pi-hole sees every query as coming from that server."
+		res.Fix = "Nothing bypasses Pi-hole here. To see and filter each device separately (statistics, groups, per-client lists), announce Pi-hole's own IPv6 address instead, ideally its ULA (fd00::/8), if the router allows it."
 		return res
 	}
 	res.Status = report.OK
