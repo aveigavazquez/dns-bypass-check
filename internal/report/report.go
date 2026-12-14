@@ -108,9 +108,25 @@ func WriteText(w io.Writer, results []Result) error {
 	return err
 }
 
-// WriteJSON renders the results as an indented JSON array.
-func WriteJSON(w io.Writer, results []Result) error {
+// Document is a full report: the header the text output prints (tool
+// version, interface, Pi-hole addresses) plus the check results, so a saved
+// JSON report says what was checked and with which version.
+type Document struct {
+	Version   string   `json:"version"`
+	Interface string   `json:"interface"`
+	Pihole    []string `json:"pihole"`
+	Results   []Result `json:"results"`
+}
+
+// WriteJSON renders the document as indented JSON.
+func WriteJSON(w io.Writer, doc Document) error {
+	if doc.Pihole == nil {
+		doc.Pihole = []string{}
+	}
+	if doc.Results == nil {
+		doc.Results = []Result{}
+	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(results)
+	return enc.Encode(doc)
 }
