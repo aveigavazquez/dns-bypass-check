@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/netip"
 	"strings"
 )
 
@@ -50,6 +51,29 @@ type Result struct {
 	Summary string   `json:"summary"`
 	Details []string `json:"details,omitempty"`
 	Fix     string   `json:"fix,omitempty"`
+}
+
+// ExplainUnusable returns a detail line for each address in addrs that can
+// never work as a DNS server handed to other devices: a loopback address
+// (every device would ask itself), the unspecified address, or a multicast
+// address. Ordinary foreign resolvers get no line; "which is not Pi-hole"
+// already says what is wrong with those.
+func ExplainUnusable(addrs []netip.Addr) []string {
+	var details []string
+	for _, a := range addrs {
+		a = a.WithZone("")
+		switch {
+		case a.IsLoopback() && a.Is6():
+			details = append(details, fmt.Sprintf("%s is every device's own loopback address, so each device would ask itself and never reach Pi-hole; advertise Pi-hole's own IPv6 address instead, ideally its ULA (fd00::/8), which doesn't change with the ISP prefix", a))
+		case a.IsLoopback():
+			details = append(details, fmt.Sprintf("%s is every device's own loopback address, so each device would ask itself and never reach Pi-hole; hand out Pi-hole's own address instead", a))
+		case a.IsUnspecified():
+			details = append(details, fmt.Sprintf("%s is the unspecified address, not a usable DNS server", a))
+		case a.IsMulticast():
+			details = append(details, fmt.Sprintf("%s is a multicast address, not a usable DNS server", a))
+		}
+	}
+	return details
 }
 
 // AnyOpen reports whether at least one result found a bypass.

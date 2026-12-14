@@ -199,7 +199,8 @@ func judge(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, re
 		isPihole[a.WithZone("")] = true
 	}
 	for _, o := range offers {
-		var bad, fwd []string
+		var bad []netip.Addr
+		var fwd []string
 		for _, d := range o.DNS {
 			d = d.WithZone("")
 			switch {
@@ -207,7 +208,7 @@ func judge(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, re
 			case forwards[d]:
 				fwd = append(fwd, d.String())
 			default:
-				bad = append(bad, d.String())
+				bad = append(bad, d)
 			}
 		}
 		switch {
@@ -216,7 +217,8 @@ func judge(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, re
 			res.Details = append(res.Details, fmt.Sprintf("server %s hands out no DNS server", o.Server))
 		case len(bad) > 0:
 			foreign = true
-			res.Details = append(res.Details, fmt.Sprintf("server %s hands out %s, which is not Pi-hole", o.Server, strings.Join(bad, ", ")))
+			res.Details = append(res.Details, fmt.Sprintf("server %s hands out %s, which is not Pi-hole", o.Server, join(bad)))
+			res.Details = append(res.Details, report.ExplainUnusable(bad)...)
 		case len(fwd) == 0:
 			res.Details = append(res.Details, fmt.Sprintf("server %s hands out only Pi-hole (%s)", o.Server, join(o.DNS)))
 		}
