@@ -163,9 +163,40 @@ and tell it where Pi-hole is:
 - `-json` prints machine-readable results: an object with `version`,
   `interface`, `pihole` (the addresses checked against) and `results`. Each
   result has a `source`: `probe` when the check measured the network,
-  `system` when it read this computer's DNS settings. Exit codes: `0` nothing open, `1` at least one bypass found, `2` error.
+  `system` when it read this computer's DNS settings. With `-watch`, it
+  prints one JSON object per device instead. Exit codes: `0` nothing open, `1` at least one bypass found, `2` error.
 
 </details>
+
+## Check a phone, tablet or TV
+
+Checks 1 to 6 look at what the network allows. To see whether one particular
+device really uses Pi-hole, open a page in its browser. Nothing to install on
+the device.
+
+1. On the Pi-hole machine (or any computer that can reach its API), run:
+
+   ```
+   ./dns-bypass-check -watch -api https://pi.hole/api -api-insecure -api-password-file ~/pihole-app-password
+   ```
+
+2. On the device, open **https://aveigavazquez.github.io/dns-bypass-check/**.
+   It shows a test id and makes the browser look up a name that doesn't exist.
+3. If the id shows up in the terminal, that browser's lookups reach Pi-hole:
+
+   ```
+   21:08:34  a3f9c2d1  reached Pi-hole from 192.168.1.50 (phone)
+   ```
+
+   If the address is your router's, the device asks the router, which
+   forwards to Pi-hole. If nothing shows up within a few seconds, that
+   browser skips Pi-hole; run the checks to find out why.
+
+Like check 7, it needs Pi-hole v6 and an app password. The page is static and
+only sends that one DNS lookup. It tests the browser: one with its own secure
+DNS setting (DNS over HTTPS) can behave differently from the device's apps.
+Tested with Chrome, Brave and Samsung Internet on Android and with desktop
+Chrome; reports from iPhones and other browsers are welcome.
 
 ## Install
 

@@ -17,3 +17,7 @@
   OPEN (WARN when it comes from `/etc/resolv.conf`, which may hold VPN or
   hand-set servers); nothing found stays SKIPPED. Each result in `-json` has
   a new `source` field, `probe` or `system` (#32).
+- `-watch`: check a phone, tablet or TV from its browser. Open
+  https://aveigavazquez.github.io/dns-bypass-check/ on the device, and the
+  tool shows its test id once the lookup reaches Pi-hole (needs `-api`, like
+  check 7) (#48).

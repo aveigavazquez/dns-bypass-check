@@ -137,12 +137,12 @@ func TestPlainHTTPWarning(t *testing.T) {
 		{"https://pi.hole/api", false},
 		{"", false},
 	} {
-		got := plainHTTPWarning(tt.url)
+		got := PlainHTTPWarning(tt.url)
 		if (got != "") != tt.warn {
-			t.Errorf("plainHTTPWarning(%q) = %q, want warning=%v", tt.url, got, tt.warn)
+			t.Errorf("PlainHTTPWarning(%q) = %q, want warning=%v", tt.url, got, tt.warn)
 		}
 		if tt.warn && !strings.Contains(got, "clear text") {
-			t.Errorf("plainHTTPWarning(%q) = %q, want it to mention clear text", tt.url, got)
+			t.Errorf("PlainHTTPWarning(%q) = %q, want it to mention clear text", tt.url, got)
 		}
 	}
 }
