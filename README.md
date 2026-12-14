@@ -36,7 +36,7 @@ flowchart LR
     linkStyle 2,3 stroke:#e5534b,stroke-width:2px
 ```
 
-Each dashed arrow is a check. Check 0 makes sure Pi-hole answers at all (if
+The numbers are the checks below. Check 0 makes sure Pi-hole answers at all (if
 it doesn't, devices fall back to their other server), and check 7 sends a
 test query and asks Pi-hole's API whether it arrived.
 
