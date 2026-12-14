@@ -85,6 +85,24 @@ func TestEvaluate(t *testing.T) {
 			wantDetail: "2a01:db8::53, which is not Pi-hole",
 		},
 		{
+			name:       "router advertises the loopback address",
+			ads:        []Advert{{Router: router, DNS: []netip.Addr{netip.MustParseAddr("::1")}}},
+			want:       report.Open,
+			wantDetail: "::1 is every device's own loopback address, so each device would ask itself and never reach Pi-hole; advertise Pi-hole's own IPv6 address instead, ideally its ULA (fd00::/8)",
+		},
+		{
+			name:       "router advertises the unspecified address",
+			ads:        []Advert{{Router: router, DNS: []netip.Addr{netip.MustParseAddr("::")}}},
+			want:       report.Open,
+			wantDetail: ":: is the unspecified address, not a usable DNS server",
+		},
+		{
+			name:       "router advertises a multicast address",
+			ads:        []Advert{{Router: router, DNS: []netip.Addr{netip.MustParseAddr("ff02::1")}}},
+			want:       report.Open,
+			wantDetail: "ff02::1 is a multicast address, not a usable DNS server",
+		},
+		{
 			name:       "DHCPv6 flags are pointed out",
 			ads:        []Advert{{Router: router, Other: true}},
 			want:       report.OK,

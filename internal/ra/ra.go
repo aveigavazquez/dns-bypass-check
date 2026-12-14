@@ -166,6 +166,7 @@ func Evaluate(ads []Advert, pihole []netip.Addr, forwards map[netip.Addr]bool, w
 		switch {
 		case len(bad) > 0:
 			foreign = append(foreign, fmt.Sprintf("router %s advertises %s, which is not Pi-hole", ad.Router, joinAddrs(bad)))
+			foreign = append(foreign, report.ExplainUnusable(bad)...)
 		case len(fwd) > 0:
 		case len(good) > 0:
 			res.Details = append(res.Details, fmt.Sprintf("router %s advertises only Pi-hole (%s)", ad.Router, joinAddrs(good)))

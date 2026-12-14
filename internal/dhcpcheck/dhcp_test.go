@@ -36,6 +36,7 @@ func TestEvaluate4(t *testing.T) {
 		{"rogue server with its own DNS", []Offer{{"192.168.1.1", []netip.Addr{ph4}}, {"192.168.1.66", []netip.Addr{google}}}, report.Open, "server 192.168.1.66 hands out 8.8.8.8"},
 		{"router that forwards to Pi-hole", []Offer{{"192.168.1.1", []netip.Addr{router}}}, report.Warn, "192.168.1.1, which forwards to Pi-hole"},
 		{"forwarding router plus 8.8.8.8", []Offer{{"192.168.1.1", []netip.Addr{router, google}}}, report.Open, "8.8.8.8, which is not Pi-hole"},
+		{"loopback handed out", []Offer{{"192.168.1.1", []netip.Addr{netip.MustParseAddr("127.0.0.1")}}}, report.Open, "127.0.0.1 is every device's own loopback address, so each device would ask itself and never reach Pi-hole"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -60,6 +61,8 @@ func TestEvaluate6(t *testing.T) {
 		{"foreign, no router flags", foreign, true, false, report.Warn, "2001:db8::53"},
 		{"foreign, RA unknown", foreign, false, false, report.Open, "2001:db8::53"},
 		{"router that forwards to Pi-hole", []Offer{{"fe80::1", []netip.Addr{router6}}}, true, true, report.Warn, "fd00::1, which forwards to Pi-hole"},
+		{"loopback handed out", []Offer{{"fe80::1", []netip.Addr{netip.MustParseAddr("::1")}}}, true, true, report.Open, "::1 is every device's own loopback address, so each device would ask itself and never reach Pi-hole; advertise Pi-hole's own IPv6 address instead, ideally its ULA (fd00::/8)"},
+		{"unspecified handed out", []Offer{{"fe80::1", []netip.Addr{netip.MustParseAddr("::")}}}, true, true, report.Open, ":: is the unspecified address, not a usable DNS server"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
