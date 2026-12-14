@@ -16,6 +16,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"syscall"
@@ -31,7 +32,7 @@ const (
 
 // Config tells the check how to reach the API.
 type Config struct {
-	URL      string // e.g. http://192.168.1.2/api
+	URL      string // e.g. https://pi.hole/api
 	Password string // app password; empty if the API has none
 	Insecure bool   // skip TLS certificate verification
 	Timeout  time.Duration
@@ -43,8 +44,11 @@ func Run(ctx context.Context, cfg Config, lookup func(context.Context, string) e
 	res := report.Result{ID: checkID, Name: checkName}
 	if cfg.URL == "" {
 		res.Status = report.Skipped
-		res.Summary = "Pass -api (for example http://pi.hole/api) and an app password to enable this check."
+		res.Summary = "Pass -api (for example https://pi.hole/api) and an app password to enable this check."
 		return res
+	}
+	if w := plainHTTPWarning(cfg.URL); w != "" {
+		res.Details = append(res.Details, w)
 	}
 	c := &client{base: strings.TrimRight(cfg.URL, "/"), http: &http.Client{
 		Timeout: cfg.Timeout,
@@ -61,7 +65,7 @@ func Run(ctx context.Context, cfg Config, lookup func(context.Context, string) e
 		if errors.As(err, &status) && status.code == http.StatusNotFound {
 			res.Summary = "This check needs Pi-hole v6: " + cfg.URL + " has no v6 API (Pi-hole v5's API is different). Update Pi-hole, or check the URL."
 		} else if errors.As(err, &netErr) || errors.Is(err, syscall.ECONNREFUSED) {
-			res.Details = []string{"the API did not answer: check the URL and port (Pi-hole's webserver.port), and whether a firewall on the Pi-hole host only allows the API locally; if so, run the tool on the Pi-hole host with -api http://127.0.0.1:<port>/api"}
+			res.Details = append(res.Details, "the API did not answer: check the URL and port (Pi-hole's webserver.port), and whether a firewall on the Pi-hole host only allows the API locally; if so, run the tool on the Pi-hole host with -api http://127.0.0.1:<port>/api")
 		}
 		return res
 	}
@@ -94,14 +98,32 @@ func Run(ctx context.Context, cfg Config, lookup func(context.Context, string) e
 	if len(clients) == 0 {
 		res.Status = report.Open
 		res.Summary = "A query from this device did not reach Pi-hole: its DNS goes somewhere else."
-		res.Details = []string{"test name " + strings.TrimSuffix(name, ".") + " is not in Pi-hole's query log"}
+		res.Details = append(res.Details, "test name "+strings.TrimSuffix(name, ".")+" is not in Pi-hole's query log")
 		res.Fix = "Check which DNS server this device uses (on Linux: resolvectl status or /etc/resolv.conf) and point it at Pi-hole, usually by fixing what DHCP hands out (check 3). If query logging is turned off in Pi-hole (dns.queryLogging), turn it on to run this check."
 		return res
 	}
 	res.Status = report.OK
 	res.Summary = "Pi-hole logged a test query made through this device's normal resolver."
-	res.Details = []string{"logged as coming from " + strings.Join(clients, ", ")}
+	res.Details = append(res.Details, "logged as coming from "+strings.Join(clients, ", "))
 	return res
+}
+
+// plainHTTPWarning warns when the API URL would send the app password (and
+// the session id it returns) over the network in clear text. Plain HTTP to a
+// loopback address never leaves this machine, so it needs no warning.
+func plainHTTPWarning(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || !strings.EqualFold(u.Scheme, "http") {
+		return ""
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost") {
+		return ""
+	}
+	if addr, err := netip.ParseAddr(host); err == nil && (addr.IsLoopback() || addr.IsUnspecified()) {
+		return ""
+	}
+	return "warning: -api uses plain http:// to " + host + ", so the app password is sent in clear text across the network; use https://" + host + "/api with -api-insecure for Pi-hole's self-signed certificate, or run the tool on the Pi-hole host with -api http://127.0.0.1:<port>/api"
 }
 
 func uniqueName() (string, error) {

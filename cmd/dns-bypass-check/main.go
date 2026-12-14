@@ -55,7 +55,7 @@ func run() int {
 		piholeArg   = flag.String("pihole", "", "comma-separated addresses Pi-hole answers on (default: the interface's addresses)")
 		wait        = flag.Duration("wait", 4*time.Second, "how long to listen for Router Advertisements and DHCP answers")
 		timeout     = flag.Duration("timeout", 3*time.Second, "how long to wait for each DNS server and the API")
-		apiURL      = flag.String("api", "", "Pi-hole API URL, e.g. http://pi.hole/api (enables check 7)")
+		apiURL      = flag.String("api", "", "Pi-hole API URL, e.g. https://pi.hole/api (enables check 7)")
 		apiPassFile = flag.String("api-password-file", "", "file holding a Pi-hole app password (or set "+passwordEnv+")")
 		apiInsecure = flag.Bool("api-insecure", false, "don't verify the API's TLS certificate")
 		asJSON      = flag.Bool("json", false, "print the results as JSON")
