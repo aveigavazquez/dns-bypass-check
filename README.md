@@ -66,8 +66,9 @@ sudo ./dns-bypass-check -api http://pi.hole/api -api-password-file ~/pihole-app-
   command line, where every user of the machine can see it.
 - `sudo` (or `CAP_NET_RAW` and `CAP_NET_BIND_SERVICE`) is needed for the IPv6
   and DHCP checks; the rest run as any user.
-- `-json` prints machine-readable results. Exit codes: `0` nothing open, `1`
-  at least one bypass found, `2` error.
+- `-json` prints machine-readable results: an object with `version`,
+  `interface`, `pihole` (the addresses checked against) and `results`.
+  Exit codes: `0` nothing open, `1` at least one bypass found, `2` error.
 
 The tool only reads: it never changes your network, router or Pi-hole, and
 the DHCP checks never take an address.

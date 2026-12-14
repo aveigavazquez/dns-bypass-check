@@ -164,7 +164,12 @@ func run() int {
 	)
 
 	if *asJSON {
-		err = report.WriteJSON(os.Stdout, results)
+		err = report.WriteJSON(os.Stdout, report.Document{
+			Version:   toolVersion(),
+			Interface: ifi.Name,
+			Pihole:    addrStrings(pihole),
+			Results:   results,
+		})
 	} else {
 		fmt.Printf("dns-bypass-check %s - interface %s - Pi-hole: %s\n\n", toolVersion(), ifi.Name, joinAddrs(pihole))
 		err = report.WriteText(os.Stdout, results)
@@ -348,10 +353,14 @@ func unreachablePihole(reach report.Result) error {
 	return errors.New(b.String())
 }
 
-func joinAddrs(addrs []netip.Addr) string {
+func addrStrings(addrs []netip.Addr) []string {
 	s := make([]string, len(addrs))
 	for i, a := range addrs {
 		s[i] = a.String()
 	}
-	return strings.Join(s, ", ")
+	return s
+}
+
+func joinAddrs(addrs []netip.Addr) string {
+	return strings.Join(addrStrings(addrs), ", ")
 }
