@@ -121,3 +121,28 @@ func TestRun(t *testing.T) {
 		t.Errorf("no -api: status %s, want SKIPPED", got.Status)
 	}
 }
+
+func TestPlainHTTPWarning(t *testing.T) {
+	for _, tt := range []struct {
+		url  string
+		warn bool
+	}{
+		{"http://pi.hole/api", true},
+		{"http://192.168.1.2/api", true},
+		{"http://[fd00::2]/api", true},
+		{"http://127.0.0.1:8080/api", false},
+		{"http://127.1.2.3/api", false},
+		{"http://[::1]/api", false},
+		{"http://localhost/api", false},
+		{"https://pi.hole/api", false},
+		{"", false},
+	} {
+		got := plainHTTPWarning(tt.url)
+		if (got != "") != tt.warn {
+			t.Errorf("plainHTTPWarning(%q) = %q, want warning=%v", tt.url, got, tt.warn)
+		}
+		if tt.warn && !strings.Contains(got, "clear text") {
+			t.Errorf("plainHTTPWarning(%q) = %q, want it to mention clear text", tt.url, got)
+		}
+	}
+}
