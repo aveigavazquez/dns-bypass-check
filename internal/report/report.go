@@ -51,7 +51,17 @@ type Result struct {
 	Summary string   `json:"summary"`
 	Details []string `json:"details,omitempty"`
 	Fix     string   `json:"fix,omitempty"`
+	// Source says where the finding comes from: SourceProbe for what the
+	// check measured on the network, SourceSystem for this computer's own
+	// DNS settings, read when the probe couldn't run. Empty when skipped.
+	Source string `json:"source,omitempty"`
 }
+
+// Values of Result.Source.
+const (
+	SourceProbe  = "probe"
+	SourceSystem = "system"
+)
 
 // ExplainUnusable returns a detail line for each address in addrs that can
 // never work as a DNS server handed to other devices: a loopback address
