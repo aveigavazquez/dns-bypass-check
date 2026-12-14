@@ -76,3 +76,47 @@ func TestWriteJSONEmptySlicesAreArraysNotNull(t *testing.T) {
 		t.Errorf("pihole/results = %s/%s, want []/[]", got["pihole"], got["results"])
 	}
 }
+
+func TestWriteTextPrintsNotesOnceAfterSummary(t *testing.T) {
+	var buf bytes.Buffer
+	results := []Result{
+		{ID: 1, Name: "one", Status: Skipped, Summary: "Needs raw network access, see the note below."},
+		{ID: 2, Name: "two", Status: Skipped, Summary: "Needs raw network access, see the note below."},
+	}
+	note := "2 checks were skipped because they need raw network access.\n  sudo setcap cap_net_raw,cap_net_bind_service+ep /usr/local/bin/dns-bypass-check"
+	if err := WriteText(&buf, results, note); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if strings.Count(out, "setcap") != 1 {
+		t.Errorf("setcap printed %d times, want once:\n%s", strings.Count(out, "setcap"), out)
+	}
+	if strings.Index(out, "Summary:") > strings.Index(out, "2 checks were skipped") {
+		t.Errorf("note is not after the summary line:\n%s", out)
+	}
+}
+
+func TestWriteJSONIncludesNotes(t *testing.T) {
+	var buf bytes.Buffer
+	doc := Document{Version: "dev", Interface: "eth0", Notes: []string{"grant once: sudo setcap ..."}}
+	if err := WriteJSON(&buf, doc); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Notes []string `json:"notes"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Notes) != 1 || !strings.Contains(got.Notes[0], "setcap") {
+		t.Errorf("notes = %v", got.Notes)
+	}
+	// No notes: the field stays out, so existing consumers see no change.
+	buf.Reset()
+	if err := WriteJSON(&buf, Document{Version: "dev", Interface: "eth0"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "notes") {
+		t.Errorf("empty notes still rendered:\n%s", buf.String())
+	}
+}
