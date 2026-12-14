@@ -68,8 +68,14 @@ sudo ./dns-bypass-check -api https://pi.hole/api -api-insecure -api-password-fil
   plain `http://` to another machine sends the password in clear text, so
   the tool warns about it (on the Pi-hole host itself,
   `-api http://127.0.0.1:<port>/api` is fine).
-- `sudo` (or `CAP_NET_RAW` and `CAP_NET_BIND_SERVICE`) is needed for the IPv6
-  and DHCP checks; the rest run as any user.
+- `sudo` is needed for the IPv6 and DHCP checks; the rest run as any user.
+  On Linux you can instead grant just those permissions to the binary once,
+  and every later run is a normal user:
+  `sudo setcap cap_net_raw,cap_net_bind_service+ep /path/to/dns-bypass-check`
+  (the tool prints this command with the real path when checks are skipped
+  for missing privileges). Replacing the binary with a new release drops the
+  capabilities, so re-run `setcap` after updating; file capabilities are
+  also ignored on filesystems mounted `nosuid`.
 - `-json` prints machine-readable results: an object with `version`,
   `interface`, `pihole` (the addresses checked against) and `results`.
   Exit codes: `0` nothing open, `1` at least one bypass found, `2` error.

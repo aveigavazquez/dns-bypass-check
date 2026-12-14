@@ -86,8 +86,11 @@ func AnyOpen(results []Result) bool {
 	return false
 }
 
-// WriteText renders the results for a human reader.
-func WriteText(w io.Writer, results []Result) error {
+// WriteText renders the results for a human reader. Notes are printed
+// once, after the summary line: they explain something that applies to
+// several results (for example how to grant the privileges the skipped
+// checks need) without repeating it under each one.
+func WriteText(w io.Writer, results []Result, notes ...string) error {
 	counts := map[Status]int{}
 	var b strings.Builder
 	for _, r := range results {
@@ -104,6 +107,11 @@ func WriteText(w io.Writer, results []Result) error {
 	}
 	fmt.Fprintf(&b, "Summary: %d open, %d warning, %d OK, %d skipped.\n",
 		counts[Open], counts[Warn], counts[OK], counts[Skipped])
+	for _, n := range notes {
+		if n != "" {
+			b.WriteString("\n" + n + "\n")
+		}
+	}
 	_, err := io.WriteString(w, b.String())
 	return err
 }
@@ -116,6 +124,9 @@ type Document struct {
 	Interface string   `json:"interface"`
 	Pihole    []string `json:"pihole"`
 	Results   []Result `json:"results"`
+	// Notes carries the same once-only explanations the text output
+	// prints after the summary, so scripts can show them too.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // WriteJSON renders the document as indented JSON.

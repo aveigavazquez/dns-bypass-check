@@ -2,7 +2,9 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 
@@ -72,5 +74,58 @@ func TestForeignServers(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("got %v, want %v", got, want)
 		}
+	}
+}
+
+func TestPrivilegeHint(t *testing.T) {
+	linux := privilegeHint("linux", "/usr/local/bin/dns-bypass-check", 3)
+	for _, want := range []string{
+		"3 checks were skipped because they need raw network access.",
+		"sudo setcap cap_net_raw,cap_net_bind_service+ep /usr/local/bin/dns-bypass-check",
+		"or run the tool with sudo.",
+		"nosuid",
+	} {
+		if !strings.Contains(linux, want) {
+			t.Errorf("linux hint %q does not contain %q", linux, want)
+		}
+	}
+	if strings.Count(linux, "setcap") != 2 { // the command and the nosuid sentence
+		t.Errorf("linux hint mentions setcap %d times, want the command plus nosuid note: %q", strings.Count(linux, "setcap"), linux)
+	}
+
+	one := privilegeHint("linux", "/opt/my tools/dns-bypass-check", 1)
+	if !strings.Contains(one, "1 check was skipped because it needs raw network access.") {
+		t.Errorf("singular hint = %q", one)
+	}
+	if !strings.Contains(one, "setcap cap_net_raw,cap_net_bind_service+ep '/opt/my tools/dns-bypass-check'") {
+		t.Errorf("path with a space is not quoted for copy-pasting: %q", one)
+	}
+
+	darwin := privilegeHint("darwin", "/usr/local/bin/dns-bypass-check", 2)
+	if strings.Contains(darwin, "setcap") || !strings.Contains(darwin, "Run the tool with sudo to include them.") {
+		t.Errorf("darwin hint = %q, want sudo wording and no setcap", darwin)
+	}
+	if got := privilegeHint("windows", `C:\dns-bypass-check.exe`, 3); got != "" {
+		t.Errorf("windows hint = %q, want none", got)
+	}
+	if got := privilegeHint("linux", "/usr/local/bin/dns-bypass-check", 0); got != "" {
+		t.Errorf("hint with nothing skipped = %q, want none", got)
+	}
+}
+
+func TestSkippedPermissionSummary(t *testing.T) {
+	perm := fmt.Errorf("listen: %w", os.ErrPermission)
+	for _, tt := range []struct{ goos, want string }{
+		{"linux", "Needs raw network access, see the note below."},
+		{"darwin", "Needs raw network access, see the note below."},
+		{"windows", "Needs raw network access."},
+	} {
+		got := skippedOn(tt.goos, 1, "check", perm)
+		if got.Summary != tt.want {
+			t.Errorf("skippedOn(%q) summary = %q, want %q", tt.goos, got.Summary, tt.want)
+		}
+	}
+	if n := permissionSkips(perm, errors.New("boom"), nil, perm); n != 2 {
+		t.Errorf("permissionSkips = %d, want 2", n)
 	}
 }

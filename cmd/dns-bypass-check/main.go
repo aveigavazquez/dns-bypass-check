@@ -163,16 +163,21 @@ func run() int {
 		api,
 	)
 
+	var notes []string
+	if hint := privilegeHint(runtime.GOOS, executablePath(), permissionSkips(raErr, v6Err, v4Err)); hint != "" {
+		notes = append(notes, hint)
+	}
 	if *asJSON {
 		err = report.WriteJSON(os.Stdout, report.Document{
 			Version:   toolVersion(),
 			Interface: ifi.Name,
 			Pihole:    addrStrings(pihole),
 			Results:   results,
+			Notes:     notes,
 		})
 	} else {
 		fmt.Printf("dns-bypass-check %s - interface %s - Pi-hole: %s\n\n", toolVersion(), ifi.Name, joinAddrs(pihole))
-		err = report.WriteText(os.Stdout, results)
+		err = report.WriteText(os.Stdout, results, notes...)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -202,10 +207,18 @@ func apiPassword(file string) (string, error) {
 }
 
 func skipped(id int, name string, err error) report.Result {
+	return skippedOn(runtime.GOOS, id, name, err)
+}
+
+func skippedOn(goos string, id int, name string, err error) report.Result {
 	res := report.Result{ID: id, Name: name, Status: report.Skipped}
 	switch {
+	case errors.Is(err, os.ErrPermission) && goos == "windows":
+		// No privilege hint is printed on Windows (see privilegeHint),
+		// so don't point at a note that isn't there.
+		res.Summary = "Needs raw network access."
 	case errors.Is(err, os.ErrPermission):
-		res.Summary = "Needs root, or CAP_NET_RAW and CAP_NET_BIND_SERVICE on the binary."
+		res.Summary = "Needs raw network access, see the note below."
 	case errors.Is(err, errNotOnWindows):
 		res.Summary = "Not available on Windows; run the tool on Linux (the Pi-hole host works) for this check."
 	case errors.Is(err, dhcpcheck.ErrUnsupported):
@@ -216,6 +229,61 @@ func skipped(id int, name string, err error) report.Result {
 		res.Summary = "Could not run: " + err.Error()
 	}
 	return res
+}
+
+// permissionSkips counts the checks that were skipped for missing
+// privileges, which is what the once-only privilege hint refers to.
+func permissionSkips(errs ...error) int {
+	n := 0
+	for _, err := range errs {
+		if errors.Is(err, os.ErrPermission) {
+			n++
+		}
+	}
+	return n
+}
+
+// executablePath is the path the setcap hint names: the running binary,
+// so the printed command works when copied as-is.
+func executablePath() string {
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		return exe
+	}
+	return os.Args[0]
+}
+
+// privilegeHint explains, once, how to run the checks that were skipped
+// for missing privileges. On Linux granting the two file capabilities
+// to the binary is enough and every later run stays unprivileged; other
+// Unix systems have no file capabilities, so sudo is the way. On Windows
+// the skipped checks don't run either way, so nothing is suggested.
+func privilegeHint(goos, exe string, skipped int) string {
+	if skipped == 0 || goos == "windows" {
+		return ""
+	}
+	head := fmt.Sprintf("%d checks were skipped because they need raw network access.", skipped)
+	pronoun := "them"
+	if skipped == 1 {
+		head = "1 check was skipped because it needs raw network access."
+		pronoun = "it"
+	}
+	if goos != "linux" {
+		return head + "\nRun the tool with sudo to include " + pronoun + "."
+	}
+	return head + "\n" +
+		"To run " + pronoun + " without root, grant only those permissions once:\n" +
+		"  sudo setcap cap_net_raw,cap_net_bind_service+ep " + shellQuote(exe) + "\n" +
+		"or run the tool with sudo. If setcap has no effect, the filesystem " +
+		"holding the binary may be mounted nosuid, which ignores file capabilities."
+}
+
+// shellQuote quotes a path for copy-pasting into a shell command, but
+// only when it needs it: an ordinary path stays readable.
+func shellQuote(path string) string {
+	if path != "" && !strings.ContainsAny(path, " \t\n'\"\\$`!#&;|<>*?()[]{}~") {
+		return path
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }
 
 // foreignServers lists, once each, the DNS servers that Router Advertisements
