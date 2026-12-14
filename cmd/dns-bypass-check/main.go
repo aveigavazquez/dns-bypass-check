@@ -250,6 +250,8 @@ func skippedOn(goos string, id int, name string, err error) report.Result {
 		res.Summary = "Needs raw network access."
 	case errors.Is(err, os.ErrPermission):
 		res.Summary = "Needs raw network access, see the note below."
+	case errors.Is(err, ra.ErrNoIPv6):
+		res.Summary = "IPv6 is off on this interface (no usable link-local address), so this computer can't hear Router Advertisements. Run the tool on a machine with IPv6 on to check what routers announce."
 	case errors.Is(err, errNotOnWindows):
 		res.Summary = "Not available on Windows; run the tool on Linux (the Pi-hole host works) for this check."
 	case errors.Is(err, dhcpcheck.ErrUnsupported):
