@@ -106,3 +106,21 @@ func TestEvaluate(t *testing.T) {
 		})
 	}
 }
+
+// The router may already announce Pi-hole's IPv6 address while the user only
+// passed its IPv4 address with -pihole; the fix must say to pass that too,
+// like checks 2 and 3 do for a second Pi-hole.
+func TestEvaluateFixSuggestsPassingPiholeIPv6(t *testing.T) {
+	got := Evaluate(
+		[]Advert{{Router: router, DNS: []netip.Addr{isp}}},
+		[]netip.Addr{netip.MustParseAddr("192.168.1.145")},
+		nil, 3*time.Second,
+	)
+	if got.Status != report.Open {
+		t.Fatalf("status = %s, want %s (%+v)", got.Status, report.Open, got)
+	}
+	if !strings.Contains(got.Fix, "Pi-hole's IPv6 address") ||
+		!strings.Contains(got.Fix, "pass it with -pihole") {
+		t.Errorf("fix %q does not suggest passing Pi-hole's IPv6 address with -pihole", got.Fix)
+	}
+}
