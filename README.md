@@ -24,18 +24,16 @@ way around Pi-hole, and tells you **why** it is open and **how to close it**.
 
 ```mermaid
 flowchart LR
-    dev["Phones, TVs, laptops"]
+    dev["Phones, TVs,<br/>laptops"]
     pihole["Pi-hole"]
     up["Upstream DNS"]
-    other["Another DNS server<br/>(router, ISP, 8.8.8.8)"]
+    other["Another DNS server<br/>router, ISP, 8.8.8.8"]
     pub["Public resolvers<br/>8.8.8.8, 1.1.1.1, 9.9.9.9 ..."]
     dev ==>|"the path you want"| pihole --> up
-    dev -.->|"1, 2: handed out over IPv6"| other
-    dev -.->|"3: second DNS server from DHCP"| other
-    dev -.->|"4: hardcoded DNS, port 53"| pub
-    dev -.->|"5, 6: DNS over TLS or HTTPS"| pub
+    dev -.->|"1, 2, 3: handed out by<br/>IPv6 RA, DHCPv6 or DHCP"| other
+    dev -.->|"4, 5, 6: hardcoded DNS,<br/>DNS over TLS or HTTPS"| pub
     linkStyle 0 stroke:#3fb950,stroke-width:3px
-    linkStyle 2,3,4,5 stroke:#e5534b
+    linkStyle 2,3 stroke:#e5534b,stroke-width:2px
 ```
 
 Each dashed arrow is a check. Check 0 makes sure Pi-hole answers at all (if
