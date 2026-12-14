@@ -18,6 +18,7 @@ jobs:
       - name: Test
         run: go test ./...
       - name: Build
+        shell: bash
         run: |
           version=${GITHUB_REF_NAME#v}
           mkdir dist

@@ -23,6 +23,7 @@ jobs:
       - name: go test
         run: go test -race ./...
       - name: Build for every release target
+        shell: bash
         run: |
           # Same list the release workflow ships (.github/targets.txt),
           # including darwin/amd64 and linux/arm with GOARM=6.
