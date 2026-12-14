@@ -49,7 +49,7 @@ and tell it where Pi-hole is:
 ```
 sudo ./dns-bypass-check
 sudo ./dns-bypass-check -pihole 192.168.1.2,fd00::2
-sudo ./dns-bypass-check -api http://pi.hole/api -api-password-file ~/pihole-app-password
+sudo ./dns-bypass-check -api https://pi.hole/api -api-insecure -api-password-file ~/pihole-app-password
 ```
 
 - Without `-pihole` the tool takes this machine's addresses as Pi-hole's, and
@@ -63,7 +63,11 @@ sudo ./dns-bypass-check -api http://pi.hole/api -api-password-file ~/pihole-app-
 - Check 7 needs the Pi-hole v6 API and an app password (Settings > Web
   interface / API, expert mode, "Configure app password"). Put it in a file
   or the `DNS_BYPASS_CHECK_PASSWORD` environment variable, never on the
-  command line, where every user of the machine can see it.
+  command line, where every user of the machine can see it. Pi-hole v6
+  serves HTTPS with a self-signed certificate, hence `-api-insecure` above;
+  plain `http://` to another machine sends the password in clear text, so
+  the tool warns about it (on the Pi-hole host itself,
+  `-api http://127.0.0.1:<port>/api` is fine).
 - `sudo` (or `CAP_NET_RAW` and `CAP_NET_BIND_SERVICE`) is needed for the IPv6
   and DHCP checks; the rest run as any user.
 - `-json` prints machine-readable results: an object with `version`,
