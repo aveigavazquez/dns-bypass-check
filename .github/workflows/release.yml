@@ -18,6 +18,7 @@ jobs:
       - name: Test
         run: go test ./...
       - name: Build
+        shell: bash
         run: |
           version=${GITHUB_REF_NAME#v}
           mkdir dist
@@ -31,12 +32,11 @@ jobs:
             cp LICENSE README.md "$dir/"
             if [ "$2" = windows ]; then zip -qr "dist/$dir.zip" "$dir"; else tar czf "dist/$dir.tar.gz" "$dir"; fi
           }
-          build linux_amd64   linux   amd64
-          build linux_arm64   linux   arm64     # Raspberry Pi 3/4/5 with a 64-bit OS
-          build linux_armv6   linux   arm   6   # Raspberry Pi Zero/1/2/3 with a 32-bit OS
-          build macos_arm64   darwin  arm64
-          build macos_amd64   darwin  amd64
-          build windows_amd64 windows amd64
+          # Same list CI builds (.github/targets.txt).
+          sed 's/#.*//' .github/targets.txt | while read -r name goos goarch goarm; do
+            [ -n "$name" ] || continue
+            build "$name" "$goos" "$goarch" "$goarm"
+          done
           cd dist && sha256sum * > SHA256SUMS
       - name: Publish
         env:
