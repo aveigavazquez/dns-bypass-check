@@ -115,19 +115,29 @@ Run it on the Pi-hole machine, or on any other computer on the same network
 and tell it where Pi-hole is:
 
 ```
-sudo ./dns-bypass-check
-sudo ./dns-bypass-check -pihole 192.168.1.2,fd00::2
-sudo ./dns-bypass-check -api https://pi.hole/api -api-insecure -api-password-file ~/pihole-app-password
+./dns-bypass-check
+./dns-bypass-check -pihole 192.168.1.2,fd00::2
+./dns-bypass-check -api https://pi.hole/api -api-insecure -api-password-file ~/pihole-app-password
 ```
 
 - Without `-pihole` the tool takes this machine's addresses as Pi-hole's, and
   stops with an error if nothing answers DNS on them: on any other machine,
   pass Pi-hole's addresses.
-- `sudo` is needed for the IPv6 and DHCP checks; the rest run as any user.
-  On Linux you can instead grant just those permissions to the binary once,
-  and every later run is a normal user:
+- It runs as a normal user, no `sudo` needed. Without privileges, checks 1
+  to 3 (IPv6 and DHCP) read the DNS servers this computer already got from
+  the network instead of asking the network itself. A server there that
+  isn't Pi-hole is a real bypass and is reported as OPEN (as WARN when it
+  only shows up in `/etc/resolv.conf`, which may also hold a VPN's or a
+  hand-set server). Finding none
+  proves less: it only covers what this computer accepted, so those checks
+  stay SKIPPED instead of OK. A static DNS setup or IPv6 turned off on this
+  computer hides what other devices get, and only the full probe finds a
+  second DHCP server.
+- For the full probe, run it once with `sudo`, or on Linux grant just the
+  two permissions it needs to the binary, and every later run is a normal
+  user again:
   `sudo setcap cap_net_raw,cap_net_bind_service+ep /path/to/dns-bypass-check`
-  (the tool prints this command with the real path when checks are skipped
+  (the tool prints this command with the real path when it couldn't probe
   for missing privileges). Replacing the binary with a new release drops the
   capabilities, so re-run `setcap` after updating; file capabilities are
   also ignored on filesystems mounted `nosuid`.
@@ -151,8 +161,9 @@ sudo ./dns-bypass-check -api https://pi.hole/api -api-insecure -api-password-fil
   the tool warns about it (on the Pi-hole host itself,
   `-api http://127.0.0.1:<port>/api` is fine).
 - `-json` prints machine-readable results: an object with `version`,
-  `interface`, `pihole` (the addresses checked against) and `results`.
-  Exit codes: `0` nothing open, `1` at least one bypass found, `2` error.
+  `interface`, `pihole` (the addresses checked against) and `results`. Each
+  result has a `source`: `probe` when the check measured the network,
+  `system` when it read this computer's DNS settings. Exit codes: `0` nothing open, `1` at least one bypass found, `2` error.
 
 </details>
 
@@ -170,7 +181,7 @@ unpack it and run `dns-bypass-check` from that folder. On a Raspberry Pi:
 ```
 tar xzf dns-bypass-check_*_linux_arm64.tar.gz
 cd dns-bypass-check_*_linux_arm64
-sudo ./dns-bypass-check
+./dns-bypass-check
 ```
 
 `SHA256SUMS` lets you verify the download (`sha256sum -c SHA256SUMS --ignore-missing`).
@@ -183,16 +194,19 @@ go install github.com/aveigavazquez/dns-bypass-check/cmd/dns-bypass-check@latest
 
 ### Operating systems
 
-Linux runs every check. On other systems the checks that need raw network
-access are skipped:
+Linux runs every check. Where a probe can't run, checks 1 to 3 read this
+computer's DNS settings instead (see [Usage](#usage)):
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
-| 1 IPv6 Router Advertisements | ✅ | untested | ❌ |
+| 1 IPv6 Router Advertisements | ✅ | untested | settings only |
 | 2 DHCPv6 | ✅ | untested | ✅ |
-| 3 DHCPv4 | ✅ | ❌ | ❌ |
+| 3 DHCPv4 | ✅ | settings only, untested | settings only |
 | 4–6 Ports 53 and 853, canary names | ✅ | untested | ✅ |
 | 7 Pi-hole API | ✅ | untested | untested |
+
+The settings come from systemd-resolved, NetworkManager or `/etc/resolv.conf`
+on Linux, `scutil --dns` on macOS and the adapter settings on Windows.
 
 ### Pi-hole versions
 

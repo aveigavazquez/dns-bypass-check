@@ -80,7 +80,7 @@ func TestForeignServers(t *testing.T) {
 func TestPrivilegeHint(t *testing.T) {
 	linux := privilegeHint("linux", "/usr/local/bin/dns-bypass-check", 3)
 	for _, want := range []string{
-		"3 checks were skipped because they need raw network access.",
+		"3 checks couldn't probe the network because they need raw network access;",
 		"sudo setcap cap_net_raw,cap_net_bind_service+ep /usr/local/bin/dns-bypass-check",
 		"or run the tool with sudo.",
 		"nosuid",
@@ -94,7 +94,7 @@ func TestPrivilegeHint(t *testing.T) {
 	}
 
 	one := privilegeHint("linux", "/opt/my tools/dns-bypass-check", 1)
-	if !strings.Contains(one, "1 check was skipped because it needs raw network access.") {
+	if !strings.Contains(one, "1 check couldn't probe the network because it needs raw network access;") {
 		t.Errorf("singular hint = %q", one)
 	}
 	if !strings.Contains(one, "setcap cap_net_raw,cap_net_bind_service+ep '/opt/my tools/dns-bypass-check'") {
@@ -102,7 +102,7 @@ func TestPrivilegeHint(t *testing.T) {
 	}
 
 	darwin := privilegeHint("darwin", "/usr/local/bin/dns-bypass-check", 2)
-	if strings.Contains(darwin, "setcap") || !strings.Contains(darwin, "Run the tool with sudo to include them.") {
+	if strings.Contains(darwin, "setcap") || !strings.Contains(darwin, "Run the tool with sudo to run them in full.") {
 		t.Errorf("darwin hint = %q, want sudo wording and no setcap", darwin)
 	}
 	if got := privilegeHint("windows", `C:\dns-bypass-check.exe`, 3); got != "" {

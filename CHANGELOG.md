@@ -11,3 +11,9 @@
 - Checks skipped for missing privileges print the `setcap` command once, with
   the binary's real path; `-json` carries it in a new `notes` field, left out
   when empty (#44).
+- Checks 1, 2 and 3 work without root: when they can't probe the network
+  (no privileges, a DHCPv6 client holding port 546, Windows, macOS), they
+  read the DNS servers this computer already got. A foreign server there is
+  OPEN (WARN when it comes from `/etc/resolv.conf`, which may hold VPN or
+  hand-set servers); nothing found stays SKIPPED. Each result in `-json` has
+  a new `source` field, `probe` or `system` (#32).

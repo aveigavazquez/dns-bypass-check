@@ -23,6 +23,7 @@ import (
 	"github.com/aveigavazquez/dns-bypass-check/internal/egress"
 	"github.com/aveigavazquez/dns-bypass-check/internal/ra"
 	"github.com/aveigavazquez/dns-bypass-check/internal/report"
+	"github.com/aveigavazquez/dns-bypass-check/internal/sysdns"
 )
 
 // version is set by release builds (-ldflags "-X main.version=0.1.0").
@@ -110,6 +111,8 @@ func run() int {
 		plain, dot          []egress.Probe
 		canaries            []canary.Answer
 		api                 report.Result
+		sys                 sysdns.Config
+		sysErr              error
 	)
 	parallel := func(f func()) {
 		wg.Add(1)
@@ -125,6 +128,7 @@ func run() int {
 	})
 	parallel(func() { offers6, v6Err = dhcpcheck.Inform6(ctx, ifi, *wait) })
 	parallel(func() { offers4, v4Err = dhcpcheck.Discover4(ctx, ifi, *wait) })
+	parallel(func() { sys, sysErr = sysdns.Read(ctx, ifi.Name) })
 	parallel(func() { plain = egress.ProbePlain(ctx, egress.Resolvers, pihole, *timeout) })
 	parallel(func() { dot = egress.ProbeTLS(ctx, egress.Resolvers, *timeout) })
 	parallel(func() { canaries = canary.Query(ctx, preferIPv4(pihole), canary.Names, *timeout) })
@@ -135,24 +139,46 @@ func run() int {
 
 	// A DNS server that looks foreign may be Pi-hole on an address that
 	// wasn't given, or a router that passes every query on to Pi-hole.
-	found := dnsreach.Inspect(ctx, foreignServers(pihole, ads, offers6, offers4), ifi.Name, pihole, *timeout)
+	// The system's own servers only matter when a probe couldn't run.
+	var sysServers []netip.Addr
+	if raErr != nil || v6Err != nil || v4Err != nil {
+		sysServers = sys.Servers
+	}
+	found := dnsreach.Inspect(ctx, foreignServers(pihole, ads, offers6, offers4, []dhcpcheck.Offer{{DNS: sysServers}}), ifi.Name, pihole, *timeout)
 	pihole = append(pihole, found.Pihole...)
 	forwards := found.Forwarders
 
 	results := make([]report.Result, 0, 8)
 	results = append(results, reach)
+	// When a probe can't run, the check reads the DNS servers this computer
+	// already got. The OS doesn't say whether an IPv6 server came from a
+	// Router Advertisement or DHCPv6: check 1 takes them, or check 2 when
+	// check 1 could listen (minus what the advertisements already showed).
 	if raErr != nil {
-		results = append(results, skipped(1, "DNS advertised over IPv6 (Router Advertisements)", raErr))
+		res := skipped(1, "DNS advertised over IPv6 (Router Advertisements)", raErr)
+		fix := ra.FixForeign + " The router may hand it out over DHCPv6 instead: then turn DHCPv6 off there, or hand out Pi-hole's IPv6 address."
+		cfg := sys
+		if v6Err == nil {
+			cfg = sys.Without(handedOut(offers6), "check 2")
+		}
+		results = append(results, sysdns.Evaluate(res, true, cfg, sysErr, pihole, forwards, fix))
 	} else {
 		results = append(results, ra.Evaluate(ads, pihole, forwards, *wait))
 	}
 	if v6Err != nil {
-		results = append(results, skipped(2, "DNS handed out over DHCPv6", v6Err))
+		res := skipped(2, "DNS handed out over DHCPv6", v6Err)
+		if raErr != nil {
+			res.Summary += " IPv6 DNS servers in this computer's own settings are judged under check 1."
+		} else {
+			res = sysdns.Evaluate(res, true, sys.Without(advertised(ads), "check 1"), sysErr, pihole, forwards, dhcpcheck.Fix6Foreign)
+		}
+		results = append(results, res)
 	} else {
 		results = append(results, dhcpcheck.Evaluate6(offers6, pihole, forwards, raErr == nil, managedOrOther(ads), *wait))
 	}
 	if v4Err != nil {
-		results = append(results, skipped(3, "DNS handed out over DHCPv4", v4Err))
+		res := skipped(3, "DNS handed out over DHCPv4", v4Err)
+		results = append(results, sysdns.Evaluate(res, false, sys, sysErr, pihole, forwards, dhcpcheck.Fix4Foreign))
 	} else {
 		results = append(results, dhcpcheck.Evaluate4(offers4, pihole, forwards, *wait))
 	}
@@ -162,6 +188,11 @@ func run() int {
 		canary.Evaluate(canaries),
 		api,
 	)
+	for i := range results {
+		if results[i].Source == "" && results[i].Status != report.Skipped {
+			results[i].Source = report.SourceProbe
+		}
+	}
 
 	var notes []string
 	if hint := privilegeHint(runtime.GOOS, executablePath(), permissionSkips(raErr, v6Err, v4Err)); hint != "" {
@@ -252,8 +283,8 @@ func executablePath() string {
 	return os.Args[0]
 }
 
-// privilegeHint explains, once, how to run the checks that were skipped
-// for missing privileges. On Linux granting the two file capabilities
+// privilegeHint explains, once, how to run the checks that couldn't probe
+// the network for missing privileges. On Linux granting the two file capabilities
 // to the binary is enough and every later run stays unprivileged; other
 // Unix systems have no file capabilities, so sudo is the way. On Windows
 // the skipped checks don't run either way, so nothing is suggested.
@@ -261,17 +292,17 @@ func privilegeHint(goos, exe string, skipped int) string {
 	if skipped == 0 || goos == "windows" {
 		return ""
 	}
-	head := fmt.Sprintf("%d checks were skipped because they need raw network access.", skipped)
+	head := fmt.Sprintf("%d checks couldn't probe the network because they need raw network access; they only read this computer's own DNS settings.", skipped)
 	pronoun := "them"
 	if skipped == 1 {
-		head = "1 check was skipped because it needs raw network access."
+		head = "1 check couldn't probe the network because it needs raw network access; it only read this computer's own DNS settings."
 		pronoun = "it"
 	}
 	if goos != "linux" {
-		return head + "\nRun the tool with sudo to include " + pronoun + "."
+		return head + "\nRun the tool with sudo to run " + pronoun + " in full."
 	}
 	return head + "\n" +
-		"To run " + pronoun + " without root, grant only those permissions once:\n" +
+		"To run " + pronoun + " in full without root, grant only those permissions once:\n" +
 		"  sudo setcap cap_net_raw,cap_net_bind_service+ep " + shellQuote(exe) + "\n" +
 		"or run the tool with sudo. If setcap has no effect, the filesystem " +
 		"holding the binary may be mounted nosuid, which ignores file capabilities."
@@ -310,6 +341,24 @@ func foreignServers(pihole []netip.Addr, ads []ra.Advert, offers ...[]dhcpcheck.
 		for _, o := range list {
 			add(o.DNS)
 		}
+	}
+	return out
+}
+
+// advertised lists the DNS servers the Router Advertisements carried.
+func advertised(ads []ra.Advert) []netip.Addr {
+	var out []netip.Addr
+	for _, a := range ads {
+		out = append(out, a.DNS...)
+	}
+	return out
+}
+
+// handedOut lists the DNS servers the DHCP servers handed out.
+func handedOut(offers []dhcpcheck.Offer) []netip.Addr {
+	var out []netip.Addr
+	for _, o := range offers {
+		out = append(out, o.DNS...)
 	}
 	return out
 }

@@ -132,6 +132,10 @@ func Collect(ctx context.Context, ifi *net.Interface, wait time.Duration) ([]Adv
 	return ads, nil
 }
 
+// FixForeign is how to stop routers from advertising a DNS server that
+// isn't Pi-hole.
+const FixForeign = "In the router's IPv6 / LAN settings, stop announcing a DNS server in Router Advertisements (often called RDNSS or \"DNS via RA\"), or announce Pi-hole's IPv6 address instead. If the router allows neither, turn off its IPv6 Router Advertisements and let another device send them, or disable IPv6 on the LAN. If a listed address is a router that forwards to Pi-hole, its DNS rebind protection may hide that: allow pi.hole as an exception there and run the tool again. If a listed address is Pi-hole's IPv6 address (or a second Pi-hole), pass it with -pihole as well."
+
 // Evaluate turns the collected advertisements into a result. pihole holds
 // every address Pi-hole answers on; forwards holds the DNS servers found to
 // forward queries to Pi-hole.
@@ -186,7 +190,7 @@ func Evaluate(ads []Advert, pihole []netip.Addr, forwards map[netip.Addr]bool, w
 		res.Status = report.Open
 		res.Summary = "Devices that use IPv6 (every Android phone, most others) get a DNS server that is not Pi-hole."
 		res.Details = append(foreign, res.Details...)
-		res.Fix = "In the router's IPv6 / LAN settings, stop announcing a DNS server in Router Advertisements (often called RDNSS or \"DNS via RA\"), or announce Pi-hole's IPv6 address instead. If the router allows neither, turn off its IPv6 Router Advertisements and let another device send them, or disable IPv6 on the LAN. If a listed address is a router that forwards to Pi-hole, its DNS rebind protection may hide that: allow pi.hole as an exception there and run the tool again. If a listed address is Pi-hole's IPv6 address (or a second Pi-hole), pass it with -pihole as well."
+		res.Fix = FixForeign
 		return res
 	}
 	if forwarded {

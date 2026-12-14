@@ -116,6 +116,13 @@ const (
 	rebindHint = " If a listed address is a router that forwards to Pi-hole, its DNS rebind protection may hide that: allow pi.hole as an exception there and run the tool again."
 )
 
+// Fix4Foreign and Fix6Foreign are how to stop DHCP and DHCPv6 from handing
+// out a DNS server that isn't Pi-hole.
+const (
+	Fix4Foreign = "In the router's LAN / DHCP settings, set Pi-hole's address as the only DNS server; a secondary one such as 8.8.8.8 is used whenever a device feels like it. If the router can't, turn its DHCP server off and enable Pi-hole's. If a listed address is a second Pi-hole, pass it with -pihole." + rebindHint
+	Fix6Foreign = "In the router's IPv6 / DHCPv6 settings, hand out Pi-hole's IPv6 address as DNS server, or turn DHCPv6 off. If a listed address is a second Pi-hole, pass it with -pihole." + rebindHint
+)
+
 // Evaluate4 turns the DHCPv4 offers into the result of check 3. forwards
 // holds the DNS servers found to forward queries to Pi-hole.
 func Evaluate4(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, wait time.Duration) report.Result {
@@ -130,7 +137,7 @@ func Evaluate4(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool
 	case foreign:
 		res.Status = report.Open
 		res.Summary = "Devices get a DNS server from DHCP that is not Pi-hole, and may use it instead of Pi-hole at any time."
-		res.Fix = "In the router's LAN / DHCP settings, set Pi-hole's address as the only DNS server; a secondary one such as 8.8.8.8 is used whenever a device feels like it. If the router can't, turn its DHCP server off and enable Pi-hole's. If a listed address is a second Pi-hole, pass it with -pihole." + rebindHint
+		res.Fix = Fix4Foreign
 	case forwarded:
 		res.Status = report.Warn
 		res.Summary = forwardSummary
@@ -177,7 +184,7 @@ func Evaluate6(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool
 		res.Summary = "Every DHCPv6 server hands out only Pi-hole."
 		return res
 	}
-	fix := "In the router's IPv6 / DHCPv6 settings, hand out Pi-hole's IPv6 address as DNS server, or turn DHCPv6 off. If a listed address is a second Pi-hole, pass it with -pihole." + rebindHint
+	fix := Fix6Foreign
 	if raKnown && !managedOrOther {
 		res.Status = report.Warn
 		res.Summary = "A DHCPv6 server hands out a DNS server that is not Pi-hole, but no router tells devices to use DHCPv6 right now."
