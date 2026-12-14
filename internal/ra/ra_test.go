@@ -88,7 +88,7 @@ func TestEvaluate(t *testing.T) {
 			name:       "router advertises the loopback address",
 			ads:        []Advert{{Router: router, DNS: []netip.Addr{netip.MustParseAddr("::1")}}},
 			want:       report.Open,
-			wantDetail: "::1 is every device's own loopback address, so each device would ask itself and never reach Pi-hole; advertise Pi-hole's own IPv6 address instead, ideally its ULA (fd00::/8)",
+			wantDetail: "::1 is every device's own loopback address, so each device would ask itself and never reach Pi-hole; use Pi-hole's own IPv6 address instead, ideally its ULA (fd00::/8)",
 		},
 		{
 			name:       "router advertises the unspecified address",

@@ -64,7 +64,7 @@ func ExplainUnusable(addrs []netip.Addr) []string {
 		a = a.WithZone("")
 		switch {
 		case a.IsLoopback() && a.Is6():
-			details = append(details, fmt.Sprintf("%s is every device's own loopback address, so each device would ask itself and never reach Pi-hole; advertise Pi-hole's own IPv6 address instead, ideally its ULA (fd00::/8), which doesn't change with the ISP prefix", a))
+			details = append(details, fmt.Sprintf("%s is every device's own loopback address, so each device would ask itself and never reach Pi-hole; use Pi-hole's own IPv6 address instead, ideally its ULA (fd00::/8), which doesn't change with the ISP prefix", a))
 		case a.IsLoopback():
 			details = append(details, fmt.Sprintf("%s is every device's own loopback address, so each device would ask itself and never reach Pi-hole; hand out Pi-hole's own address instead", a))
 		case a.IsUnspecified():

@@ -61,7 +61,7 @@ func TestEvaluate6(t *testing.T) {
 		{"foreign, no router flags", foreign, true, false, report.Warn, "2001:db8::53"},
 		{"foreign, RA unknown", foreign, false, false, report.Open, "2001:db8::53"},
 		{"router that forwards to Pi-hole", []Offer{{"fe80::1", []netip.Addr{router6}}}, true, true, report.Warn, "fd00::1, which forwards to Pi-hole"},
-		{"loopback handed out", []Offer{{"fe80::1", []netip.Addr{netip.MustParseAddr("::1")}}}, true, true, report.Open, "::1 is every device's own loopback address, so each device would ask itself and never reach Pi-hole; advertise Pi-hole's own IPv6 address instead, ideally its ULA (fd00::/8)"},
+		{"loopback handed out", []Offer{{"fe80::1", []netip.Addr{netip.MustParseAddr("::1")}}}, true, true, report.Open, "::1 is every device's own loopback address, so each device would ask itself and never reach Pi-hole; use Pi-hole's own IPv6 address instead, ideally its ULA (fd00::/8)"},
 		{"unspecified handed out", []Offer{{"fe80::1", []netip.Addr{netip.MustParseAddr("::")}}}, true, true, report.Open, ":: is the unspecified address, not a usable DNS server"},
 	}
 	for _, tt := range tests {
