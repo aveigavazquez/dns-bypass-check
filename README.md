@@ -1,5 +1,10 @@
 # dns-bypass-check
 
+[![CI](https://github.com/aveigavazquez/dns-bypass-check/actions/workflows/ci.yml/badge.svg)](https://github.com/aveigavazquez/dns-bypass-check/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/aveigavazquez/dns-bypass-check)](https://github.com/aveigavazquez/dns-bypass-check/releases/latest)
+[![Go version](https://img.shields.io/github/go-mod/go-version/aveigavazquez/dns-bypass-check)](go.mod)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **Is Pi-hole not blocking ads on some of your devices?** Ads still showing on
 your Android phone, smart TV or Chromecast, queries missing from Pi-hole's
 log, or Pi-hole working on IPv4 but not with IPv6? Then something on your
@@ -8,8 +13,32 @@ network is letting devices use another DNS server and **bypass Pi-hole**.
 `dns-bypass-check` runs eight read-only checks on your network, finds each
 way around Pi-hole, and tells you **why** it is open and **how to close it**.
 
+<p align="center">
+  <img src="docs/summary.svg" alt="dns-bypass-check on a test network: checks 1, 3, 4 and 5 open; 0, 2 and 6 OK; 7 skipped" width="655">
+</p>
+
 > Early version: tested on a few home networks so far. Reports of wrong
 > results are very welcome.
+
+## How devices get around Pi-hole
+
+```mermaid
+flowchart LR
+    dev["Phones, TVs,<br/>laptops"]
+    pihole["Pi-hole"]
+    up["Upstream DNS"]
+    other["Another DNS server<br/>router, ISP, 8.8.8.8"]
+    pub["Public resolvers<br/>8.8.8.8, 1.1.1.1, 9.9.9.9 ..."]
+    dev ==>|"the path you want"| pihole --> up
+    dev -.->|"1, 2, 3: handed out by<br/>IPv6 RA, DHCPv6 or DHCP"| other
+    dev -.->|"4, 5, 6: hardcoded DNS,<br/>DNS over TLS or HTTPS"| pub
+    linkStyle 0 stroke:#3fb950,stroke-width:3px
+    linkStyle 2,3 stroke:#e5534b,stroke-width:2px
+```
+
+The numbers are the checks below. Check 0 makes sure Pi-hole answers at all (if
+it doesn't, devices fall back to their other server), and check 7 sends a
+test query and asks Pi-hole's API whether it arrived.
 
 ## What it finds
 
@@ -24,22 +53,61 @@ way around Pi-hole, and tells you **why** it is open and **how to close it**.
 | 6 | Pi-hole doesn't stop browsers and OSes from switching to **encrypted DNS** (Firefox DNS over HTTPS, iCloud Private Relay, Windows 11 resolver discovery) | Firefox or iPhones show ads; their queries vanish from the log |
 | 7 | A test query from this device **never reaches Pi-hole** (through the Pi-hole API) | The device simply doesn't use Pi-hole |
 
-Example (a network with two of these problems):
+### Example
+
+A test network with a real Pi-hole v6 and a router that announces its own DNS
+server over IPv6 and hands out 8.8.8.8 as a second DNS server. Every finding
+comes with its fix (shortened to the first sentence here):
+
+<p align="center">
+  <img src="docs/example.svg" alt="Full output of dns-bypass-check on the test network, with the reason and the fix for every open check">
+</p>
+
+<details>
+<summary>The same output as text</summary>
 
 ```
-[OK]      1  DNS advertised over IPv6 (Router Advertisements)
-            No IPv6 Router Advertisements received in 4s, so no device can learn a DNS server this way.
+dns-bypass-check 0.2.0 - interface vtest1 - Pi-hole: 192.168.50.2, fd50::2
+
+[OK]      0  Pi-hole answers DNS
+            Pi-hole answers DNS on 192.168.50.2, fd50::2.
+
+[OPEN]    1  DNS advertised over IPv6 (Router Advertisements)
+            Devices that use IPv6 (every Android phone, most others) get a DNS server that is not Pi-hole.
+            - router fe80::8447:e9ff:fe13:11a advertises fd50::1, which is not Pi-hole
+            Fix: In the router's IPv6 / LAN settings, stop announcing a DNS server in Router Advertisements (often called RDNSS or "DNS via RA"), or announce Pi-hole's IPv6 address instead. ...
+
+[OK]      2  DNS handed out over DHCPv6
+            No DHCPv6 server answered in 6s.
 
 [OPEN]    3  DNS handed out over DHCPv4
             Devices get a DNS server from DHCP that is not Pi-hole, and may use it instead of Pi-hole at any time.
-            - server 192.168.1.1 hands out 8.8.8.8, which is not Pi-hole
-            Fix: In the router's LAN / DHCP settings, set Pi-hole's address as the only DNS server; ...
+            - server 192.168.50.1 hands out 8.8.8.8, which is not Pi-hole
+            Fix: In the router's LAN / DHCP settings, set Pi-hole's address as the only DNS server; a secondary one such as 8.8.8.8 is used whenever a device feels like it. ...
+
+[OPEN]    4  Outbound plain DNS (port 53)
+            Devices with a hardcoded DNS server (smart TVs, Chromecast, some apps) can skip Pi-hole and ask public resolvers directly.
+            - 1.1.1.1 (Cloudflare) answers over TCP, UDP
+            - 8.8.8.8 (Google) answers over TCP, UDP
+            - ...
+            Fix: On the router or firewall, block outgoing DNS (UDP and TCP port 53) from every device except Pi-hole, or better, redirect it to Pi-hole with a NAT rule so hardcoded devices keep working. ...
 
 [OPEN]    5  DNS over TLS (port 853)
             Devices can send encrypted DNS over TLS to public resolvers, which Pi-hole can neither see nor filter (Android's Private DNS uses this).
             - 1.1.1.1 (Cloudflare) answers over TLS
+            - ...
             Fix: Block outgoing TCP port 853 on the router or firewall. ...
+
+[OK]      6  Encrypted DNS canary names
+            Pi-hole answers every canary name negatively, so Firefox, iCloud Private Relay and resolver discovery stay off.
+
+[SKIPPED] 7  Pi-hole sees this device's queries
+            Pass -api (for example https://pi.hole/api) and an app password to enable this check.
+
+Summary: 4 open, 0 warning, 3 OK, 1 skipped.
 ```
+
+</details>
 
 ## Usage
 
@@ -55,6 +123,20 @@ sudo ./dns-bypass-check -api https://pi.hole/api -api-insecure -api-password-fil
 - Without `-pihole` the tool takes this machine's addresses as Pi-hole's, and
   stops with an error if nothing answers DNS on them: on any other machine,
   pass Pi-hole's addresses.
+- `sudo` is needed for the IPv6 and DHCP checks; the rest run as any user.
+  On Linux you can instead grant just those permissions to the binary once,
+  and every later run is a normal user:
+  `sudo setcap cap_net_raw,cap_net_bind_service+ep /path/to/dns-bypass-check`
+  (the tool prints this command with the real path when checks are skipped
+  for missing privileges). Replacing the binary with a new release drops the
+  capabilities, so re-run `setcap` after updating; file capabilities are
+  also ignored on filesystems mounted `nosuid`.
+- The tool only reads: it never changes your network, router or Pi-hole, and
+  the DHCP checks never take an address.
+
+<details>
+<summary>More options and notes</summary>
+
 - List every Pi-hole you run with `-pihole`; otherwise a second Pi-hole is
   reported as a foreign DNS server.
 - Run it from a regular device too: firewalls often let the Pi-hole machine
@@ -68,20 +150,11 @@ sudo ./dns-bypass-check -api https://pi.hole/api -api-insecure -api-password-fil
   plain `http://` to another machine sends the password in clear text, so
   the tool warns about it (on the Pi-hole host itself,
   `-api http://127.0.0.1:<port>/api` is fine).
-- `sudo` is needed for the IPv6 and DHCP checks; the rest run as any user.
-  On Linux you can instead grant just those permissions to the binary once,
-  and every later run is a normal user:
-  `sudo setcap cap_net_raw,cap_net_bind_service+ep /path/to/dns-bypass-check`
-  (the tool prints this command with the real path when checks are skipped
-  for missing privileges). Replacing the binary with a new release drops the
-  capabilities, so re-run `setcap` after updating; file capabilities are
-  also ignored on filesystems mounted `nosuid`.
 - `-json` prints machine-readable results: an object with `version`,
   `interface`, `pihole` (the addresses checked against) and `results`.
   Exit codes: `0` nothing open, `1` at least one bypass found, `2` error.
 
-The tool only reads: it never changes your network, router or Pi-hole, and
-the DHCP checks never take an address.
+</details>
 
 ## Install
 
