@@ -1,0 +1,9 @@
+# Release targets, one per line: name GOOS GOARCH [GOARM]
+# CI builds every target listed here and the release workflow ships
+# exactly these, so the two lists cannot drift apart.
+linux_amd64   linux   amd64
+linux_arm64   linux   arm64     # Raspberry Pi 3/4/5 with a 64-bit OS
+linux_armv6   linux   arm   6   # Raspberry Pi Zero/1/2/3 with a 32-bit OS
+macos_arm64   darwin  arm64
+macos_amd64   darwin  amd64
+windows_amd64 windows amd64

@@ -22,9 +22,12 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test -race ./...
-      - name: Build for every supported system
+      - name: Build for every release target
         run: |
-          for target in linux/amd64 linux/arm64 linux/arm darwin/arm64 windows/amd64; do
-            echo "$target"
-            GOOS=${target%/*} GOARCH=${target#*/} go build -o /dev/null ./cmd/dns-bypass-check
+          # Same list the release workflow ships (.github/targets.txt),
+          # including darwin/amd64 and linux/arm with GOARM=6.
+          sed 's/#.*//' .github/targets.txt | while read -r name goos goarch goarm; do
+            [ -n "$name" ] || continue
+            echo "$name ($goos/$goarch${goarm:+ GOARM=$goarm})"
+            GOOS=$goos GOARCH=$goarch GOARM=$goarm go build -o /dev/null ./cmd/dns-bypass-check
           done
