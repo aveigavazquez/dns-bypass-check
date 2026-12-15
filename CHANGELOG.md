@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Check 3 warns when a DHCPv4 server hands out Pi-hole as its only DNS
+  server: some Android phones then add a DNS server of their own. Hand out
+  Pi-hole twice (`dhcp.multiDNS`, or both DNS fields on the router) or a
+  second Pi-hole instead (#40).
+
 - **Breaking:** `-json` now prints an object with `version`, `interface`,
   `pihole` and `results` instead of a bare array of results. Scripts that read
   the array need `.results` now, e.g. `jq '.results[]'` instead of `jq '.[]'`

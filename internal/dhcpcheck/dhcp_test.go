@@ -1,6 +1,7 @@
 package dhcpcheck
 
 import (
+	"net"
 	"net/netip"
 	"strings"
 	"testing"
@@ -29,10 +30,12 @@ func TestEvaluate4(t *testing.T) {
 		detail string
 	}{
 		{"no server", nil, report.Skipped, ""},
-		{"only Pi-hole", []Offer{{"192.168.1.1", []netip.Addr{ph4}}}, report.OK, "only Pi-hole"},
+		{"Pi-hole as the only DNS server", []Offer{{"192.168.1.1", []netip.Addr{ph4}}}, report.Warn, "hands out Pi-hole as its only DNS server (192.168.1.145)"},
+		{"Pi-hole handed out twice", []Offer{{"192.168.1.1", []netip.Addr{ph4, ph4}}}, report.OK, "only Pi-hole (192.168.1.145, 192.168.1.145)"},
 		{"Pi-hole plus 8.8.8.8", []Offer{{"192.168.1.1", []netip.Addr{ph4, google}}}, report.Open, "8.8.8.8, which is not Pi-hole"},
 		{"no DNS option", []Offer{{"192.168.1.1", nil}}, report.Warn, "no DNS server"},
-		{"two servers, both fine", []Offer{{"192.168.1.1", []netip.Addr{ph4}}, {"192.168.1.66", []netip.Addr{ph4}}}, report.Warn, "2 DHCP servers"},
+		{"two servers, both fine", []Offer{{"192.168.1.1", []netip.Addr{ph4, ph4}}, {"192.168.1.66", []netip.Addr{ph4, ph4}}}, report.Warn, "2 DHCP servers"},
+		{"two servers, each sole Pi-hole", []Offer{{"192.168.1.1", []netip.Addr{ph4}}, {"192.168.1.66", []netip.Addr{ph4}}}, report.Warn, "2 DHCP servers"},
 		{"rogue server with its own DNS", []Offer{{"192.168.1.1", []netip.Addr{ph4}}, {"192.168.1.66", []netip.Addr{google}}}, report.Open, "server 192.168.1.66 hands out 8.8.8.8"},
 		{"router that forwards to Pi-hole", []Offer{{"192.168.1.1", []netip.Addr{router}}}, report.Warn, "192.168.1.1, which forwards to Pi-hole"},
 		{"forwarding router plus 8.8.8.8", []Offer{{"192.168.1.1", []netip.Addr{router, google}}}, report.Open, "8.8.8.8, which is not Pi-hole"},
@@ -82,5 +85,46 @@ func check(t *testing.T, got report.Result, want report.Status, detail string) {
 	}
 	if detail != "" && !strings.Contains(strings.Join(got.Details, "\n"), detail) {
 		t.Errorf("details %q do not mention %q", got.Details, detail)
+	}
+}
+
+func TestEvaluate4SolePihole(t *testing.T) {
+	got := Evaluate4([]Offer{{"192.168.1.1", []netip.Addr{ph4}}}, pihole, forwards, 3*time.Second)
+	if got.Status != report.Warn {
+		t.Fatalf("status = %s, want WARN (%+v)", got.Status, got)
+	}
+	for _, want := range []string{"only DNS server", "Xiaomi", "OnePlus", "8.8.8.8"} {
+		if !strings.Contains(got.Summary, want) {
+			t.Errorf("summary %q does not mention %q", got.Summary, want)
+		}
+	}
+	for _, want := range []string{"both the primary and secondary", "dhcp.multiDNS", "second Pi-hole", "Never use a non-Pi-hole secondary"} {
+		if !strings.Contains(got.Fix, want) {
+			t.Errorf("fix %q does not mention %q", got.Fix, want)
+		}
+	}
+
+	// A second, different Pi-hole as secondary is fine too.
+	second := netip.MustParseAddr("192.168.1.146")
+	got = Evaluate4([]Offer{{"192.168.1.1", []netip.Addr{ph4, second}}},
+		[]netip.Addr{ph4, second}, forwards, 3*time.Second)
+	check(t, got, report.OK, "only Pi-hole")
+
+	// A foreign server still wins over the sole-Pi-hole warning.
+	got = Evaluate4([]Offer{{"192.168.1.1", []netip.Addr{ph4}}, {"192.168.1.66", []netip.Addr{google}}},
+		pihole, forwards, 3*time.Second)
+	check(t, got, report.Open, "hands out Pi-hole as its only DNS server")
+
+	// The foreign fix must not send the user back to a sole Pi-hole.
+	if !strings.Contains(Fix4Foreign, "both the primary and secondary") ||
+		!strings.Contains(Fix4Foreign, "dhcp.multiDNS") {
+		t.Errorf("Fix4Foreign %q does not say to hand out Pi-hole twice", Fix4Foreign)
+	}
+}
+
+func TestOfferDNSKeepsRepeats(t *testing.T) {
+	got := offerDNS([]net.IP{net.ParseIP("192.168.1.145"), net.ParseIP("192.168.1.145")})
+	if len(got) != 2 || got[0] != ph4 || got[1] != ph4 {
+		t.Fatalf("offerDNS = %v, want Pi-hole twice", got)
 	}
 }

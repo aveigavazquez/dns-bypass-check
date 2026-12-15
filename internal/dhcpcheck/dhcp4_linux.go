@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"time"
 
@@ -64,10 +63,12 @@ func Discover4(ctx context.Context, ifi *net.Interface, wait time.Duration) ([]O
 			o = &Offer{Server: server}
 			seen[server] = o
 		}
-		for _, ip := range pkt.DNS() {
-			if a, ok := netip.AddrFromSlice(ip); ok {
-				o.DNS = appendUnique(o.DNS, a.Unmap())
-			}
+		// Keep the list of one OFFER as handed out, repeats included:
+		// Pi-hole twice is not Pi-hole once. A repeated OFFER from the
+		// same server replaces it instead of piling up, so a sole
+		// Pi-hole never turns into a doubled one by answering twice.
+		if dns := offerDNS(pkt.DNS()); len(dns) > 0 || o.DNS == nil {
+			o.DNS = dns
 		}
 	}
 	return sorted(seen), nil
