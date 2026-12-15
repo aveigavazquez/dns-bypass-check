@@ -72,6 +72,8 @@ dns-bypass-check 0.2.0 - interface vtest1 - Pi-hole: 192.168.50.2, fd50::2
 [OK]      0  Pi-hole answers DNS
             Pi-hole answers DNS on 192.168.50.2, fd50::2.
 
+What your network allows
+
 [OPEN]    1  DNS advertised over IPv6 (Router Advertisements)
             Devices that use IPv6 (every Android phone, most others) get a DNS server that is not Pi-hole.
             - router fe80::8447:e9ff:fe13:11a advertises fd50::1, which is not Pi-hole
@@ -101,6 +103,8 @@ dns-bypass-check 0.2.0 - interface vtest1 - Pi-hole: 192.168.50.2, fd50::2
 [OK]      6  Encrypted DNS canary names
             Pi-hole answers every canary name negatively, so Firefox, iCloud Private Relay and resolver discovery stay off.
 
+What reached Pi-hole
+
 [SKIPPED] 7  Pi-hole sees this device's queries
             Pass -api (for example https://pi.hole/api) and an app password to enable this check.
 
@@ -108,6 +112,32 @@ Summary: 4 open, 0 warning, 3 OK, 1 skipped.
 ```
 
 </details>
+
+## Limitations
+
+The checks don't all prove the same thing, so don't over-read a result:
+
+- **Checks 1–6 show what the network allows**, not what any device
+  actually does. An OPEN check means a device *can* get a foreign DNS
+  server from Router Advertisements, DHCPv6 or DHCP (checks 1–3), *can*
+  reach a public resolver on port 53 or DNS over TLS on port 853
+  (checks 4–5), or *may* switch to encrypted DNS because a canary name
+  isn't answered negatively (check 6). It doesn't show that a device
+  really uses that way around Pi-hole.
+- **Check 7 is the only proof**, and only for the device the tool runs
+  on: its test query reached Pi-hole. It says nothing about the other
+  devices on the network. (Check 0 only shows that Pi-hole answers DNS
+  on the addresses checked.)
+- **The canary names (check 6) only stop clients that honour them**:
+  Firefox's default DNS over HTTPS, iCloud Private Relay, and Discovery
+  of Designated Resolvers on Windows 11 and Apple devices. A browser or
+  app with a hardcoded DNS over HTTPS provider ignores them, and DNS
+  over HTTPS runs on port 443, where it can't be told apart from normal
+  HTTPS traffic — so this tool can't detect it.
+- **A firewall can treat devices differently.** The results are measured
+  from the machine the tool runs on; a rule that lets that machine reach
+  port 53 or 853 may block the TV, or the other way round. Run it from a
+  regular device too before trusting an OK.
 
 ## Usage
 
