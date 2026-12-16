@@ -99,7 +99,7 @@ dns-bypass-check 0.2.0 - interface vtest1 - Pi-hole: 192.168.50.2, fd50::2
             Fix: Block outgoing TCP port 853 on the router or firewall. ...
 
 [OK]      6  Encrypted DNS canary names
-            Pi-hole answers every canary name negatively, so Firefox, iCloud Private Relay and resolver discovery stay off.
+            Pi-hole answers every canary name negatively and blocks the well-known DNS over HTTPS hostnames, so Firefox, iCloud Private Relay and resolver discovery stay off.
 
 [SKIPPED] 7  Pi-hole sees this device's queries
             Pass -api (for example https://pi.hole/api) and an app password to enable this check.
