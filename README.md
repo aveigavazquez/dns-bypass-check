@@ -169,8 +169,9 @@ and tell it where Pi-hole is:
 
 ### Periodic checks with alerts
 
-There is no `--watch` mode: the exit codes (`0` nothing open, `1` a bypass
-found, `2` error) and `-json` let a scheduler do the watching. Save this as
+For scheduled checks, let a scheduler do the watching: the exit codes
+(`0` nothing open, `1` a bypass found, `2` error) and `-json` are all it
+needs. Save this as
 `~/.local/bin/dns-bypass-check-alert` and make it executable
 (`chmod +x ~/.local/bin/dns-bypass-check-alert`). It needs `curl` and `jq`,
 and sends an [ntfy](https://ntfy.sh) notification naming the open checks:
@@ -223,14 +224,18 @@ and this in `~/.config/systemd/user/dns-bypass-check.timer`:
 Description=Run dns-bypass-check every six hours
 
 [Timer]
-OnBootSec=15min
-OnUnitActiveSec=6h
+OnCalendar=*-*-* 00/6:00:00
 RandomizedDelaySec=15min
 Persistent=true
 
 [Install]
 WantedBy=timers.target
 ```
+
+(`Persistent=true` catches up a run missed while the machine was off,
+which only works with `OnCalendar=`.) Running as a user service, checks
+1–3 still need the `setcap` step from Usage above, otherwise they can't
+probe.
 
 Then enable it:
 
