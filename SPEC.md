@@ -86,7 +86,13 @@ Checks 2 and 3 never take a lease: check 3 stops after DHCPDISCOVER/OFFER and
 check 2 sends an Information-Request. A DHCPv6 server handing out a foreign
 DNS server is OPEN only when a router sets the M or O flag (or check 1 could
 not listen); otherwise no client asks it, and it is a warning. More than one
-DHCPv4 server is a warning even when all of them hand out Pi-hole.
+DHCPv4 server is a warning even when all of them hand out Pi-hole. Check 3
+also warns when a DHCPv4 server hands out exactly one DNS server and it is
+Pi-hole: some Android phones (Xiaomi and OnePlus have been reported) add
+their own DNS server then, so the fix is to hand Pi-hole out twice
+(`dhcp.multiDNS`, or both DNS fields on the router) or hand out a second
+Pi-hole, never a non-Pi-hole secondary. Checks 1 and 2 do not warn about a
+single Pi-hole: whether IPv6 clients do the same is unknown.
 
 Every DNS server that checks 1 to 3 find and that is not Pi-hole is asked for
 `pi.hole`, which only Pi-hole answers, with its own addresses. If the answer

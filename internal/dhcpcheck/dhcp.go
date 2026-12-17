@@ -25,7 +25,9 @@ import (
 // Offer is what one DHCP server answered.
 type Offer struct {
 	Server string // server identifier, or the source address
-	DNS    []netip.Addr
+	// DNS is the list as handed out. A DHCPv4 server may list Pi-hole
+	// twice on purpose (see Evaluate4), so repeats are kept.
+	DNS []netip.Addr
 }
 
 // ErrPortInUse means another DHCP client on this machine holds the port.
@@ -119,8 +121,16 @@ const (
 // Fix4Foreign and Fix6Foreign are how to stop DHCP and DHCPv6 from handing
 // out a DNS server that isn't Pi-hole.
 const (
-	Fix4Foreign = "In the router's LAN / DHCP settings, set Pi-hole's address as the only DNS server; a secondary one such as 8.8.8.8 is used whenever a device feels like it. If the router can't, turn its DHCP server off and enable Pi-hole's. If a listed address is a second Pi-hole, pass it with -pihole." + rebindHint
+	Fix4Foreign = "In the router's LAN / DHCP settings, set Pi-hole's address as the only DNS server, in both the primary and secondary fields if the router has two; a different secondary one such as 8.8.8.8 is used whenever a device feels like it. If the router can't, turn its DHCP server off and enable Pi-hole's, with dhcp.multiDNS on. If a listed address is a second Pi-hole, pass it with -pihole." + rebindHint
 	Fix6Foreign = "In the router's IPv6 / DHCPv6 settings, hand out Pi-hole's IPv6 address as DNS server, or turn DHCPv6 off. If a listed address is a second Pi-hole, pass it with -pihole." + rebindHint
+)
+
+// soleSummary and soleFix describe a DHCPv4 server that hands out Pi-hole
+// as its only DNS server. Some Android phones then add a DNS server of
+// their own, which is why Pi-hole's DHCP server has dhcp.multiDNS.
+const (
+	soleSummary = "DHCP hands out Pi-hole as the only DNS server: some Android phones (Xiaomi and OnePlus have been reported) add their own DNS server, such as 8.8.8.8, when they are given only one, and those queries skip Pi-hole."
+	soleFix     = "Hand out Pi-hole's address twice: put it in both the primary and secondary DNS fields in the router's LAN / DHCP settings, turn on dhcp.multiDNS if Pi-hole is the DHCP server, or hand out a second Pi-hole as the secondary. Never use a non-Pi-hole secondary."
 )
 
 // Evaluate4 turns the DHCPv4 offers into the result of check 3. forwards
@@ -132,7 +142,7 @@ func Evaluate4(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool
 		res.Summary = fmt.Sprintf("No DHCPv4 server answered in %s (static addressing, or the DHCP server runs on this machine).", wait)
 		return res
 	}
-	foreign, forwarded, empty := judge(offers, pihole, forwards, &res)
+	foreign, forwarded, empty, sole := judge(offers, pihole, forwards, &res, true)
 	switch {
 	case foreign:
 		res.Status = report.Open
@@ -146,6 +156,10 @@ func Evaluate4(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool
 		res.Status = report.Warn
 		res.Summary = "A DHCP server hands out no DNS server at all."
 		res.Fix = "Set Pi-hole's address as the DNS server in that DHCP server's settings."
+	case sole:
+		res.Status = report.Warn
+		res.Summary = soleSummary
+		res.Fix = soleFix
 	default:
 		res.Status = report.OK
 		res.Summary = "Every DHCPv4 server hands out only Pi-hole."
@@ -172,7 +186,7 @@ func Evaluate6(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool
 		res.Summary = fmt.Sprintf("No DHCPv6 server answered in %s.", wait)
 		return res
 	}
-	foreign, forwarded, _ := judge(offers, pihole, forwards, &res)
+	foreign, forwarded, _, _ := judge(offers, pihole, forwards, &res, false)
 	if !foreign && forwarded {
 		res.Status = report.Warn
 		res.Summary = forwardSummary
@@ -199,8 +213,11 @@ func Evaluate6(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool
 
 // judge appends the details for each server and reports whether any server
 // hands out a DNS server that is not Pi-hole (foreign), one that forwards to
-// Pi-hole (forwarded), or none at all (empty).
-func judge(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, res *report.Result) (foreign, forwarded, empty bool) {
+// Pi-hole (forwarded), or none at all (empty). With warnSole (check 3 only;
+// whether IPv6 clients do the same is unknown) it also reports a server
+// handing out Pi-hole as its only DNS server (sole): listing Pi-hole twice,
+// or a second Pi-hole, is not sole.
+func judge(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, res *report.Result, warnSole bool) (foreign, forwarded, empty, sole bool) {
 	isPihole := map[netip.Addr]bool{}
 	for _, a := range pihole {
 		isPihole[a.WithZone("")] = true
@@ -213,9 +230,11 @@ func judge(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, re
 			switch {
 			case isPihole[d]:
 			case forwards[d]:
-				fwd = append(fwd, d.String())
+				if !contains(fwd, d.String()) {
+					fwd = append(fwd, d.String())
+				}
 			default:
-				bad = append(bad, d)
+				bad = appendUnique(bad, d)
 			}
 		}
 		switch {
@@ -226,6 +245,9 @@ func judge(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, re
 			foreign = true
 			res.Details = append(res.Details, fmt.Sprintf("server %s hands out %s, which is not Pi-hole", o.Server, join(bad)))
 			res.Details = append(res.Details, report.ExplainUnusable(bad)...)
+		case len(fwd) == 0 && warnSole && len(o.DNS) == 1:
+			sole = true
+			res.Details = append(res.Details, fmt.Sprintf("server %s hands out Pi-hole as its only DNS server (%s)", o.Server, join(o.DNS)))
 		case len(fwd) == 0:
 			res.Details = append(res.Details, fmt.Sprintf("server %s hands out only Pi-hole (%s)", o.Server, join(o.DNS)))
 		}
@@ -234,7 +256,29 @@ func judge(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, re
 			res.Details = append(res.Details, fmt.Sprintf("server %s hands out %s, which forwards to Pi-hole: Pi-hole sees those queries as coming from it", o.Server, strings.Join(fwd, ", ")))
 		}
 	}
-	return foreign, forwarded, empty
+	return foreign, forwarded, empty, sole
+}
+
+// offerDNS converts the DNS servers of one DHCPv4 OFFER, keeping repeats:
+// Pi-hole listed twice is the fix for a sole Pi-hole, so it must not look
+// like Pi-hole listed once.
+func offerDNS(ips []net.IP) []netip.Addr {
+	var out []netip.Addr
+	for _, ip := range ips {
+		if a, ok := netip.AddrFromSlice(ip); ok {
+			out = append(out, a.Unmap())
+		}
+	}
+	return out
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 func deadline(ctx context.Context, wait time.Duration) time.Time {
