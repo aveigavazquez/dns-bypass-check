@@ -7,6 +7,10 @@
   and a few more). One that resolves is a warning, not OPEN: it only shows
   that a client set to that provider can find it by name. Blocking them
   with a DoH blocklist is the fix (#39).
+- The text output groups the checks under "What your network allows"
+  (checks 1 to 6) and "What reached Pi-hole" (check 7), and the README
+  gains a Limitations section saying what each check can and can't prove
+  (#17).
 
 - **Breaking:** `-json` now prints an object with `version`, `interface`,
   `pihole` and `results` instead of a bare array of results. Scripts that read

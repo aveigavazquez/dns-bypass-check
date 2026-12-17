@@ -96,6 +96,33 @@ func TestWriteTextPrintsNotesOnceAfterSummary(t *testing.T) {
 	}
 }
 
+func TestWriteTextGroupsAllowsAndReached(t *testing.T) {
+	var buf bytes.Buffer
+	results := []Result{
+		{ID: 0, Name: "zero", Status: OK, Summary: "fine"},
+		{ID: 1, Name: "one", Status: Open, Summary: "open"},
+		{ID: 6, Name: "six", Status: OK, Summary: "fine"},
+		{ID: 7, Name: "seven", Status: Skipped, Summary: "skipped"},
+	}
+	if err := WriteText(&buf, results); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, heading := range []string{"What your network allows\n", "What reached Pi-hole\n"} {
+		if strings.Count(out, heading) != 1 {
+			t.Errorf("heading %q printed %d times, want once:\n%s", heading, strings.Count(out, heading), out)
+		}
+	}
+	// Check 0 stands alone, checks 1 to 6 sit under the first heading
+	// and check 7 under the second.
+	order := []string{"0  zero", "What your network allows", "1  one", "6  six", "What reached Pi-hole", "7  seven"}
+	for i := 1; i < len(order); i++ {
+		if strings.Index(out, order[i-1]) > strings.Index(out, order[i]) {
+			t.Errorf("%q comes after %q:\n%s", order[i-1], order[i], out)
+		}
+	}
+}
+
 func TestWriteJSONIncludesNotes(t *testing.T) {
 	var buf bytes.Buffer
 	doc := Document{Version: "dev", Interface: "eth0", Notes: []string{"grant once: sudo setcap ..."}}
