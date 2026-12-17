@@ -110,7 +110,9 @@ over HTTPS resolvers (`dns.google`, `cloudflare-dns.com`,
 `dns.nextdns.io`): DoH runs on port 443 and cannot be blocked by port, so
 blocking these names in Pi-hole is how a network stops a client that looks
 its resolver up by name. Any blocking answer counts (NXDOMAIN, an empty
-answer, or `0.0.0.0` / `::`); a hostname that resolves is a warning, not
+answer, `0.0.0.0` / `::`, or Pi-hole's own address / a private blocking
+reply under `dns.blocking.mode = IP`); a hostname that resolves to a
+public address is a warning, not
 OPEN, since it only shows that a client set to that provider can find it,
 and apps that use the resolver's address directly are unaffected either
 way.

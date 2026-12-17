@@ -131,7 +131,7 @@ func run() int {
 	parallel(func() { sys, sysErr = sysdns.Read(ctx, ifi.Name) })
 	parallel(func() { plain = egress.ProbePlain(ctx, egress.Resolvers, pihole, *timeout) })
 	parallel(func() { dot = egress.ProbeTLS(ctx, egress.Resolvers, *timeout) })
-	parallel(func() { canaries = canary.Query(ctx, preferIPv4(pihole), canary.Names, *timeout) })
+	parallel(func() { canaries = canary.Query(ctx, pihole, canary.Names, *timeout) })
 	parallel(func() {
 		api = apicheck.Run(ctx, apicheck.Config{URL: *apiURL, Password: password, Insecure: *apiInsecure, Timeout: *timeout}, apicheck.SystemLookup)
 	})
@@ -370,16 +370,6 @@ func managedOrOther(ads []ra.Advert) bool {
 		}
 	}
 	return false
-}
-
-// preferIPv4 picks the address to send the canary queries to.
-func preferIPv4(addrs []netip.Addr) netip.Addr {
-	for _, a := range addrs {
-		if a.Is4() {
-			return a
-		}
-	}
-	return addrs[0]
 }
 
 // pickInterface returns the named interface, or the one that carries the
