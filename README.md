@@ -124,16 +124,19 @@ The checks don't all prove the same thing, so don't over-read a result:
   (checks 4–5), or *may* switch to encrypted DNS because a canary name
   isn't answered negatively (check 6). It doesn't show that a device
   really uses that way around Pi-hole.
-- **Check 7 is the only proof**, and only for the device the tool runs
-  on: its test query reached Pi-hole. It says nothing about the other
-  devices on the network. (Check 0 only shows that Pi-hole answers DNS
-  on the addresses checked.)
-- **The canary names (check 6) only stop clients that honour them**:
-  Firefox's default DNS over HTTPS, iCloud Private Relay, and Discovery
-  of Designated Resolvers on Windows 11 and Apple devices. A browser or
-  app with a hardcoded DNS over HTTPS provider ignores them, and DNS
-  over HTTPS runs on port 443, where it can't be told apart from normal
-  HTTPS traffic — so this tool can't detect it.
+- **Check 7 is the only proof for this device**: its test query reached
+  Pi-hole. It says nothing about the other devices on the network;
+  `-watch` covers those by checking them from their browser. (Check 0
+  only shows that Pi-hole answers DNS on the addresses checked.)
+- **Encrypted DNS can still hide on port 443.** Check 6 covers the
+  canary names (Firefox's default DNS over HTTPS, iCloud Private Relay,
+  and Discovery of Designated Resolvers on Windows 11 and Apple
+  devices) and also looks at the common DNS over HTTPS hostnames, so a
+  client that honours the canaries or looks its provider up by name can
+  be stopped in Pi-hole. A browser or app with a hardcoded provider
+  address ignores both, and DNS over HTTPS runs on port 443, where it
+  can't be told apart from normal HTTPS traffic — so this tool can't
+  detect it.
 - **A firewall can treat devices differently.** The results are measured
   from the machine the tool runs on; a rule that lets that machine reach
   port 53 or 853 may block the TV, or the other way round. Run it from a
