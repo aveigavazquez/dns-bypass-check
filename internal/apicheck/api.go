@@ -47,7 +47,7 @@ func Run(ctx context.Context, cfg Config, lookup func(context.Context, string) e
 		res.Summary = "Pass -api (for example https://pi.hole/api) and an app password to enable this check."
 		return res
 	}
-	if w := plainHTTPWarning(cfg.URL); w != "" {
+	if w := PlainHTTPWarning(cfg.URL); w != "" {
 		res.Details = append(res.Details, w)
 	}
 	c := &client{base: strings.TrimRight(cfg.URL, "/"), http: &http.Client{
@@ -108,10 +108,10 @@ func Run(ctx context.Context, cfg Config, lookup func(context.Context, string) e
 	return res
 }
 
-// plainHTTPWarning warns when the API URL would send the app password (and
+// PlainHTTPWarning warns when the API URL would send the app password (and
 // the session id it returns) over the network in clear text. Plain HTTP to a
 // loopback address never leaves this machine, so it needs no warning.
-func plainHTTPWarning(rawURL string) string {
+func PlainHTTPWarning(rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil || !strings.EqualFold(u.Scheme, "http") {
 		return ""

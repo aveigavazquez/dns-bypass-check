@@ -21,3 +21,7 @@
   heard nothing because the kernel drops every IPv6 packet there. It is now
   SKIPPED and says why. It also stopped falling back to only listening,
   which waited 4 s for advertisements that routers send minutes apart (#50).
+- `-watch`: check a phone, tablet or TV from its browser. Open
+  https://aveigavazquez.github.io/dns-bypass-check/ on the device, and the
+  tool shows its test id once the lookup reaches Pi-hole (needs `-api`, like
+  check 7) (#48).

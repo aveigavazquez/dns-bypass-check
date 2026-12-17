@@ -4,16 +4,19 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"net"
 	"net/netip"
 	"os"
+	"os/signal"
 	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/aveigavazquez/dns-bypass-check/internal/apicheck"
@@ -61,11 +64,21 @@ func run() int {
 		apiInsecure = flag.Bool("api-insecure", false, "don't verify the API's TLS certificate")
 		asJSON      = flag.Bool("json", false, "print the results as JSON")
 		showVer     = flag.Bool("version", false, "print the version and exit")
+		watch       = flag.Bool("watch", false, "instead of the checks, show each device that opens "+apicheck.PageURL+" (needs -api)")
 	)
 	flag.Parse()
 	if *showVer {
 		fmt.Println("dns-bypass-check", toolVersion())
 		return exitOK
+	}
+
+	if *watch {
+		password, err := apiPassword(*apiPassFile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return exitError
+		}
+		return runWatch(apicheck.Config{URL: *apiURL, Password: password, Insecure: *apiInsecure, Timeout: *timeout}, *asJSON)
 	}
 
 	ifi, err := pickInterface(*ifaceName)
@@ -218,6 +231,52 @@ func run() int {
 		return exitOpen
 	}
 	return exitOK
+}
+
+// runWatch prints a line for every device whose browser opens the test page
+// and whose lookup reaches Pi-hole, until Ctrl+C.
+func runWatch(cfg apicheck.Config, asJSON bool) int {
+	if cfg.URL == "" {
+		fmt.Fprintln(os.Stderr, "error: -watch reads Pi-hole's query log, so it needs -api (for example https://pi.hole/api) and an app password")
+		return exitError
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	info := os.Stdout
+	if asJSON {
+		info = os.Stderr
+	}
+	if w := apicheck.PlainHTTPWarning(cfg.URL); w != "" {
+		fmt.Fprintln(os.Stderr, w)
+	}
+	fmt.Fprintf(info, "On each device you want to check (phone, tablet, TV, laptop), open this page in its browser:\n\n  %s\n\n", apicheck.PageURL)
+	fmt.Fprintln(info, "The page shows a test id. If it shows up below, that browser's lookups reach Pi-hole.")
+	fmt.Fprintln(info, "If it doesn't within a few seconds, that browser skips Pi-hole. Ctrl+C to stop.")
+	fmt.Fprintln(info)
+
+	enc := json.NewEncoder(os.Stdout)
+	err := apicheck.Watch(ctx, cfg, 2*time.Second, func(s apicheck.Sighting) {
+		if asJSON {
+			_ = enc.Encode(s)
+			return
+		}
+		fmt.Println(watchLine(s))
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return exitError
+	}
+	return exitOK
+}
+
+// watchLine is how -watch reports one device.
+func watchLine(s apicheck.Sighting) string {
+	from := s.Client
+	if s.Name != "" {
+		from += " (" + s.Name + ")"
+	}
+	return fmt.Sprintf("%s  %s  reached Pi-hole from %s", s.Time.Local().Format("15:04:05"), s.ID, from)
 }
 
 const passwordEnv = "DNS_BYPASS_CHECK_PASSWORD"
