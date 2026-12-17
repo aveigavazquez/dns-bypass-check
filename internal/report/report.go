@@ -96,15 +96,27 @@ func AnyOpen(results []Result) bool {
 	return false
 }
 
-// WriteText renders the results for a human reader. Notes are printed
-// once, after the summary line: they explain something that applies to
-// several results (for example how to grant the privileges the skipped
-// checks need) without repeating it under each one.
+// WriteText renders the results for a human reader. Checks 1 to 6 and
+// check 7 get a heading each, so the output itself says what they prove:
+// checks 1 to 6 show what the network allows, check 7 what reached
+// Pi-hole. Notes are printed once, after the summary line: they explain
+// something that applies to several results (for example how to grant
+// the privileges the skipped checks need) without repeating it under
+// each one.
 func WriteText(w io.Writer, results []Result, notes ...string) error {
 	counts := map[Status]int{}
 	var b strings.Builder
+	allows, reached := false, false
 	for _, r := range results {
 		counts[r.Status]++
+		switch {
+		case r.ID >= 1 && r.ID <= 6 && !allows:
+			b.WriteString("What your network allows\n\n")
+			allows = true
+		case r.ID == 7 && !reached:
+			b.WriteString("What reached Pi-hole\n\n")
+			reached = true
+		}
 		fmt.Fprintf(&b, "%-9s %d  %s\n", "["+r.Status.String()+"]", r.ID, r.Name)
 		fmt.Fprintf(&b, "%12s%s\n", "", r.Summary)
 		for _, d := range r.Details {

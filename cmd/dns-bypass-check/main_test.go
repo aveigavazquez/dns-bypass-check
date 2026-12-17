@@ -11,6 +11,7 @@ import (
 	"github.com/aveigavazquez/dns-bypass-check/internal/dhcpcheck"
 	"github.com/aveigavazquez/dns-bypass-check/internal/dnsreach"
 	"github.com/aveigavazquez/dns-bypass-check/internal/ra"
+	"github.com/aveigavazquez/dns-bypass-check/internal/report"
 )
 
 func TestCheckDefaultPihole(t *testing.T) {
@@ -125,7 +126,11 @@ func TestSkippedPermissionSummary(t *testing.T) {
 			t.Errorf("skippedOn(%q) summary = %q, want %q", tt.goos, got.Summary, tt.want)
 		}
 	}
-	if n := permissionSkips(perm, errors.New("boom"), nil, perm); n != 2 {
+	noIPv6 := fmt.Errorf("%w on eth0: no suitable address", ra.ErrNoIPv6)
+	if got := skippedOn("linux", 1, "check", noIPv6); got.Status != report.Skipped || !strings.HasPrefix(got.Summary, "IPv6 is off on this interface") {
+		t.Errorf("skippedOn(ErrNoIPv6) = %s %q, want SKIPPED saying IPv6 is off", got.Status, got.Summary)
+	}
+	if n := permissionSkips(perm, noIPv6, errors.New("boom"), nil, perm); n != 2 {
 		t.Errorf("permissionSkips = %d, want 2", n)
 	}
 }
