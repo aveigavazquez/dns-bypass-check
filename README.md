@@ -14,7 +14,7 @@ network is letting devices use another DNS server and **bypass Pi-hole**.
 way around Pi-hole, and tells you **why** it is open and **how to close it**.
 
 <p align="center">
-  <img src="docs/summary.svg" alt="dns-bypass-check on a test network: checks 1, 3, 4 and 5 open; 0, 2 and 6 OK; 7 skipped" width="655">
+  <img src="docs/summary.svg" alt="dns-bypass-check on a test network: checks 1, 3, 4 and 5 open; 6 warning; 0 and 2 OK; 7 skipped" width="655">
 </p>
 
 > Early version: tested on a few home networks so far. Reports of wrong
@@ -76,7 +76,7 @@ What your network allows
 
 [OPEN]    1  DNS advertised over IPv6 (Router Advertisements)
             Devices that use IPv6 (every Android phone, most others) get a DNS server that is not Pi-hole.
-            - router fe80::8447:e9ff:fe13:11a advertises fd50::1, which is not Pi-hole
+            - router fe80::1066:50ff:fe0f:754b advertises fd50::1, which is not Pi-hole
             Fix: In the router's IPv6 / LAN settings, stop announcing a DNS server in Router Advertisements (often called RDNSS or "DNS via RA"), or announce Pi-hole's IPv6 address instead. ...
 
 [OK]      2  DNS handed out over DHCPv6
@@ -85,7 +85,7 @@ What your network allows
 [OPEN]    3  DNS handed out over DHCPv4
             Devices get a DNS server from DHCP that is not Pi-hole, and may use it instead of Pi-hole at any time.
             - server 192.168.50.1 hands out 8.8.8.8, which is not Pi-hole
-            Fix: In the router's LAN / DHCP settings, set Pi-hole's address as the only DNS server; a secondary one such as 8.8.8.8 is used whenever a device feels like it. ...
+            Fix: In the router's LAN / DHCP settings, set Pi-hole's address as the only DNS server, in both the primary and secondary fields if the router has two; a different secondary one such as 8.8.8.8 is used whenever a device feels like it. ...
 
 [OPEN]    4  Outbound plain DNS (port 53)
             Devices with a hardcoded DNS server (smart TVs, Chromecast, some apps) can skip Pi-hole and ask public resolvers directly.
@@ -100,15 +100,19 @@ What your network allows
             - ...
             Fix: Block outgoing TCP port 853 on the router or firewall. ...
 
-[OK]      6  Encrypted DNS canary names
-            Pi-hole answers every canary name negatively and blocks the well-known DNS over HTTPS hostnames, so Firefox, iCloud Private Relay and resolver discovery stay off.
+[WARN]    6  Encrypted DNS canary names
+            Pi-hole resolves the hostnames of some public DNS over HTTPS resolvers, so a client set to one of them can find it and bypass Pi-hole.
+            - dns.google (Google Public DNS over HTTPS): answered with 2 record(s): a client set to this provider can find it by name
+            - cloudflare-dns.com (Cloudflare DNS over HTTPS): answered with 2 record(s): a client set to this provider can find it by name
+            - ...
+            Fix: Add a DNS over HTTPS blocklist to Pi-hole (or block the hostnames above) so clients cannot look these resolvers up by name. ...
 
 What reached Pi-hole
 
 [SKIPPED] 7  Pi-hole sees this device's queries
             Pass -api (for example https://pi.hole/api) and an app password to enable this check.
 
-Summary: 4 open, 0 warning, 3 OK, 1 skipped.
+Summary: 4 open, 1 warning, 2 OK, 1 skipped.
 ```
 
 </details>
