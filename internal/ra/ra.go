@@ -40,6 +40,12 @@ type Advert struct {
 	DNS []netip.Addr
 }
 
+// ErrNoIPv6 means the interface has no usable IPv6 link-local address,
+// usually because IPv6 is turned off on it. The kernel then drops every IPv6
+// packet on that interface, Router Advertisements included, so listening
+// would hear nothing and wrongly report that no router announces DNS.
+var ErrNoIPv6 = errors.New("no usable IPv6 link-local address")
+
 // Collect sends a Router Solicitation on ifi and gathers the Router
 // Advertisements that arrive within wait. Routers also send unsolicited
 // advertisements, which are collected too. Duplicates from the same router
@@ -47,18 +53,21 @@ type Advert struct {
 func Collect(ctx context.Context, ifi *net.Interface, wait time.Duration) ([]Advert, error) {
 	// Right after an interface comes up its link-local address is still
 	// tentative (duplicate address detection, about a second) and can't be
-	// bound: retry for a while, then fall back to only listening.
+	// bound: retry for a while. Missing privileges won't go away, so don't
+	// wait for them.
 	conn, _, err := ndp.Listen(ifi, ndp.LinkLocal)
-	for retry := time.Now().Add(3 * time.Second); err != nil && time.Now().Before(retry); {
+	for retry := time.Now().Add(3 * time.Second); err != nil && !errors.Is(err, os.ErrPermission) && time.Now().Before(retry); {
 		time.Sleep(250 * time.Millisecond)
 		conn, _, err = ndp.Listen(ifi, ndp.LinkLocal)
 	}
-	solicit := err == nil
 	if err != nil {
-		conn, _, err = ndp.Listen(ifi, ndp.Unspecified)
-		if err != nil {
+		if errors.Is(err, os.ErrPermission) {
 			return nil, err
 		}
+		// Only listening is no substitute: routers send unsolicited
+		// advertisements minutes apart, and none at all arrive when IPv6
+		// is off on the interface.
+		return nil, fmt.Errorf("%w on %s: %v", ErrNoIPv6, ifi.Name, err)
 	}
 	defer conn.Close()
 
@@ -69,19 +78,15 @@ func Collect(ctx context.Context, ifi *net.Interface, wait time.Duration) ([]Adv
 		return nil, fmt.Errorf("setting ICMPv6 filter: %w", err)
 	}
 
-	// Without a usable source address only unsolicited advertisements, which
-	// routers send every few seconds to minutes, can be collected.
-	if solicit {
-		rs := &ndp.RouterSolicitation{}
-		if len(ifi.HardwareAddr) > 0 {
-			rs.Options = []ndp.Option{&ndp.LinkLayerAddress{
-				Direction: ndp.Source,
-				Addr:      ifi.HardwareAddr,
-			}}
-		}
-		if err := conn.WriteTo(rs, nil, allRouters); err != nil {
-			return nil, fmt.Errorf("sending router solicitation: %w", err)
-		}
+	rs := &ndp.RouterSolicitation{}
+	if len(ifi.HardwareAddr) > 0 {
+		rs.Options = []ndp.Option{&ndp.LinkLayerAddress{
+			Direction: ndp.Source,
+			Addr:      ifi.HardwareAddr,
+		}}
+	}
+	if err := conn.WriteTo(rs, nil, allRouters); err != nil {
+		return nil, fmt.Errorf("sending router solicitation: %w", err)
 	}
 
 	deadline := time.Now().Add(wait)
