@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Check 6 also asks Pi-hole for the hostnames of well-known public DNS
+  over HTTPS resolvers (`dns.google`, `cloudflare-dns.com`, `dns.quad9.net`
+  and a few more). One that resolves is a warning, not OPEN: it only shows
+  that a client set to that provider can find it by name. Blocking them
+  with a DoH blocklist is the fix (#39).
+
 - **Breaking:** `-json` now prints an object with `version`, `interface`,
   `pihole` and `results` instead of a bare array of results. Scripts that read
   the array need `.results` now, e.g. `jq '.results[]'` instead of `jq '.[]'`
