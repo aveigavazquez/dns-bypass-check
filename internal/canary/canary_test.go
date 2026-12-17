@@ -2,6 +2,7 @@ package canary
 
 import (
 	"net"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -22,6 +23,9 @@ func a(ip string) dns.RR {
 }
 
 func TestJudge(t *testing.T) {
+	// Pi-hole on a public address too, so the known-address match is
+	// tested apart from the private-address one.
+	pihole := []netip.Addr{netip.MustParseAddr("192.168.50.2"), netip.MustParseAddr("203.0.113.2")}
 	tests := []struct {
 		name string
 		msg  *dns.Msg
@@ -31,6 +35,13 @@ func TestJudge(t *testing.T) {
 		{"SERVFAIL", reply(dns.RcodeServerFailure), Negative},
 		{"NOERROR without records", reply(dns.RcodeSuccess), Negative},
 		{"blocked to 0.0.0.0", reply(dns.RcodeSuccess, a("0.0.0.0")), Sinkholed},
+		// dns.blocking.mode = IP / IP-NODATA-AAAA: Pi-hole answers a
+		// blocked name with its own address, or with the configured
+		// dns.reply.blocking.IPv4/IPv6.
+		{"blocked to Pi-hole's address", reply(dns.RcodeSuccess, a("192.168.50.2")), Sinkholed},
+		{"blocked to Pi-hole's public address", reply(dns.RcodeSuccess, a("203.0.113.2")), Sinkholed},
+		{"blocked to a private blocking reply", reply(dns.RcodeSuccess, a("192.168.50.99")), Sinkholed},
+		{"blocking and real addresses mixed", reply(dns.RcodeSuccess, a("192.168.50.2"), a("8.8.8.8")), Answered},
 		{"real address", reply(dns.RcodeSuccess, a("17.248.1.1")), Answered},
 		{"REFUSED", reply(dns.RcodeRefused), Rejected},
 		{"NOTIMP", reply(dns.RcodeNotImplemented), Rejected},
@@ -38,7 +49,7 @@ func TestJudge(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got, _ := judge(tt.msg); got != tt.want {
+			if got, _ := judge(tt.msg, pihole); got != tt.want {
 				t.Errorf("judge = %d, want %d", got, tt.want)
 			}
 		})
@@ -110,5 +121,71 @@ func TestEvaluate(t *testing.T) {
 	got = Evaluate([]Answer{{Name: Names[0], Verdict: Failed, Detail: "timeout"}})
 	if got.Status != report.Skipped {
 		t.Errorf("no answer: status %s, want SKIPPED", got.Status)
+	}
+}
+
+func TestEvaluateDoHHostnames(t *testing.T) {
+	var doh []Name
+	for _, n := range Names {
+		if n.DoH {
+			doh = append(doh, n)
+		}
+	}
+	if len(doh) == 0 {
+		t.Fatal("Names has no DoH hostnames")
+	}
+	neg := func(n Name) Answer { return Answer{Name: n, Verdict: Negative, Detail: "NXDOMAIN"} }
+
+	// Every blocking mode counts as blocked for a DoH hostname: NXDOMAIN,
+	// an empty answer, 0.0.0.0 / :: and Pi-hole's own address (IP mode)
+	// all keep the client from finding the resolver.
+	var blocked []Answer
+	for i, n := range doh {
+		if i%2 == 0 {
+			blocked = append(blocked, neg(n))
+		} else {
+			blocked = append(blocked, Answer{Name: n, Verdict: Sinkholed, Detail: "answered with a blocking address"})
+		}
+	}
+	if got := Evaluate(blocked); got.Status != report.OK {
+		t.Errorf("all DoH hostnames blocked: status %s, want OK", got.Status)
+	}
+
+	// A hostname that resolves is a warning, not OPEN, and the fix names
+	// the blocklist and the Private DNS side effect without naming any
+	// canary setting.
+	got := Evaluate([]Answer{
+		neg(Names[0]),
+		{Name: doh[0], Verdict: Answered, Detail: "answered with 2 record(s)"},
+		neg(doh[1]),
+	})
+	if got.Status != report.Warn {
+		t.Fatalf("DoH hostname resolves: status %s, want WARN", got.Status)
+	}
+	for _, want := range []string{"blocklist", "Private DNS"} {
+		if !strings.Contains(got.Fix, want) {
+			t.Errorf("fix %q does not mention %s", got.Fix, want)
+		}
+	}
+	if strings.Contains(got.Fix, "specialDomains") {
+		t.Errorf("fix %q names a canary setting that is fine", got.Fix)
+	}
+	if len(got.Details) != 1 || !strings.Contains(got.Details[0], trimDot(doh[0].Domain)) {
+		t.Errorf("details %v do not name only the resolving hostname", got.Details)
+	}
+
+	// An answered canary next to a resolving DoH hostname stays OPEN and
+	// carries both fixes.
+	got = Evaluate([]Answer{
+		{Name: Names[0], Verdict: Answered, Detail: "answered with 1 record(s)"},
+		{Name: doh[0], Verdict: Answered, Detail: "answered with 2 record(s)"},
+	})
+	if got.Status != report.Open {
+		t.Fatalf("canary and DoH hostname answered: status %s, want OPEN", got.Status)
+	}
+	for _, want := range []string{"mozillaCanary", "blocklist"} {
+		if !strings.Contains(got.Fix, want) {
+			t.Errorf("fix %q does not mention %s", got.Fix, want)
+		}
 	}
 }

@@ -101,7 +101,7 @@ What your network allows
             Fix: Block outgoing TCP port 853 on the router or firewall. ...
 
 [OK]      6  Encrypted DNS canary names
-            Pi-hole answers every canary name negatively, so Firefox, iCloud Private Relay and resolver discovery stay off.
+            Pi-hole answers every canary name negatively and blocks the well-known DNS over HTTPS hostnames, so Firefox, iCloud Private Relay and resolver discovery stay off.
 
 What reached Pi-hole
 
@@ -196,9 +196,125 @@ and tell it where Pi-hole is:
 - `-json` prints machine-readable results: an object with `version`,
   `interface`, `pihole` (the addresses checked against) and `results`. Each
   result has a `source`: `probe` when the check measured the network,
-  `system` when it read this computer's DNS settings. Exit codes: `0` nothing open, `1` at least one bypass found, `2` error.
+  `system` when it read this computer's DNS settings. With `-watch`, it
+  prints one JSON object per device instead. Exit codes: `0` nothing open, `1` at least one bypass found, `2` error.
 
 </details>
+
+### Periodic checks with alerts
+
+For scheduled checks, let a scheduler do the watching: the exit codes
+(`0` nothing open, `1` a bypass found, `2` error) and `-json` are all it
+needs. Save this as
+`~/.local/bin/dns-bypass-check-alert` and make it executable
+(`chmod +x ~/.local/bin/dns-bypass-check-alert`). It needs `curl` and `jq`,
+and sends an [ntfy](https://ntfy.sh) notification naming the open checks:
+
+```sh
+#!/bin/sh
+# Adjust the path to where you installed the binary, and add
+# -pihole <addresses> if this machine is not the Pi-hole host.
+out="$("$HOME/.local/bin/dns-bypass-check" -json)"
+code=$?
+case "$code" in
+  0) ;; # nothing open
+  1)
+    open="$(printf '%s' "$out" | jq -r \
+      '.results[] | select(.status == "OPEN") | "- \(.id) \(.name)"')"
+    curl -fsS -H "Title: Pi-hole bypass found" \
+      --data-binary "Open checks:
+$open" https://ntfy.sh/your-unguessable-topic >/dev/null
+    # Or by email instead of the curl line, if mail is set up:
+    # printf 'Open checks:\n%s\n' "$open" | mail -s "Pi-hole bypass found" you@example.com
+    ;;
+  *)
+    curl -fsS -H "Title: dns-bypass-check failed" \
+      --data-binary "dns-bypass-check exited with code $code" \
+      https://ntfy.sh/your-unguessable-topic >/dev/null
+    ;;
+esac
+```
+
+Pick a topic name nobody can guess (anyone who knows it can read and post
+to it), or point the URL at your own ntfy server. The alert repeats on
+every run while a bypass stays open.
+
+Run it every six hours with a systemd user timer. Put this in
+`~/.config/systemd/user/dns-bypass-check.service`:
+
+```ini
+[Unit]
+Description=Check for ways around Pi-hole and alert if one is open
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/dns-bypass-check-alert
+```
+
+and this in `~/.config/systemd/user/dns-bypass-check.timer`:
+
+```ini
+[Unit]
+Description=Run dns-bypass-check every six hours
+
+[Timer]
+OnCalendar=*-*-* 00/6:00:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+(`Persistent=true` catches up a run missed while the machine was off,
+which only works with `OnCalendar=`.) Running as a user service, checks
+1–3 still need the `setcap` step from Usage above, otherwise they can't
+probe.
+
+Then enable it:
+
+```
+systemctl --user daemon-reload
+systemctl --user enable --now dns-bypass-check.timer
+```
+
+On a headless machine, also run `loginctl enable-linger "$USER"` so the
+timer runs while you are not logged in. With cron instead, one line in
+`crontab -e` does the same:
+
+```
+17 */6 * * * ~/.local/bin/dns-bypass-check-alert
+```
+
+## Check a phone, tablet or TV
+
+Checks 1 to 6 look at what the network allows. To see whether one particular
+device really uses Pi-hole, open a page in its browser. Nothing to install on
+the device.
+
+1. On the Pi-hole machine (or any computer that can reach its API), run:
+
+   ```
+   ./dns-bypass-check -watch -api https://pi.hole/api -api-insecure -api-password-file ~/pihole-app-password
+   ```
+
+2. On the device, open **https://aveigavazquez.github.io/dns-bypass-check/**.
+   It shows a test id and makes the browser look up a name that doesn't exist.
+3. If the id shows up in the terminal, that browser's lookups reach Pi-hole:
+
+   ```
+   21:08:34  a3f9c2d1  reached Pi-hole from 192.168.1.50 (phone)
+   ```
+
+   If the address is your router's, the device asks the router, which
+   forwards to Pi-hole. If nothing shows up within a few seconds, that
+   browser skips Pi-hole; run the checks to find out why.
+
+Like check 7, it needs Pi-hole v6 and an app password. The page is static and
+only sends that one DNS lookup. It tests the browser: one with its own secure
+DNS setting (DNS over HTTPS) can behave differently from the device's apps.
+Tested with Chrome, Brave and Samsung Internet on Android and with desktop
+Chrome; reports from iPhones and other browsers are welcome.
 
 ## Install
 

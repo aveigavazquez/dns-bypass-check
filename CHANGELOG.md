@@ -2,10 +2,16 @@
 
 ## Unreleased
 
+- Check 6 also asks Pi-hole for the hostnames of well-known public DNS
+  over HTTPS resolvers (`dns.google`, `cloudflare-dns.com`, `dns.quad9.net`
+  and a few more). One that resolves is a warning, not OPEN: it only shows
+  that a client set to that provider can find it by name. Blocking them
+  with a DoH blocklist is the fix (#39).
 - The text output groups the checks under "What your network allows"
   (checks 1 to 6) and "What reached Pi-hole" (check 7), and the README
   gains a Limitations section saying what each check can and can't prove
   (#17).
+
 - **Breaking:** `-json` now prints an object with `version`, `interface`,
   `pihole` and `results` instead of a bare array of results. Scripts that read
   the array need `.results` now, e.g. `jq '.results[]'` instead of `jq '.[]'`
@@ -21,3 +27,11 @@
   OPEN (WARN when it comes from `/etc/resolv.conf`, which may hold VPN or
   hand-set servers); nothing found stays SKIPPED. Each result in `-json` has
   a new `source` field, `probe` or `system` (#32).
+- Check 1 no longer says OK when IPv6 is off on the checked interface: it
+  heard nothing because the kernel drops every IPv6 packet there. It is now
+  SKIPPED and says why. It also stopped falling back to only listening,
+  which waited 4 s for advertisements that routers send minutes apart (#50).
+- `-watch`: check a phone, tablet or TV from its browser. Open
+  https://aveigavazquez.github.io/dns-bypass-check/ on the device, and the
+  tool shows its test id once the lookup reaches Pi-hole (needs `-api`, like
+  check 7) (#48).
