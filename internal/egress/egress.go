@@ -65,6 +65,9 @@ const (
 	// Unverified: the resolver's certificate can't be checked because this
 	// machine has no CA certificates. Other devices do have them.
 	Unverified
+	// Refused: a REFUSED answer, usually from something on the way that
+	// intercepted the query. A device can't resolve through that either.
+	Refused
 )
 
 // Probe is the result of one resolver/transport pair.
@@ -109,6 +112,9 @@ func ProbePlain(ctx context.Context, resolvers []Resolver, pihole []netip.Addr, 
 // names with the address of their own search page, which still means the
 // public resolver (or the ISP's) was reached.
 func plainOutcome(resp *dns.Msg, isPihole map[netip.Addr]bool) Outcome {
+	if resp.Rcode == dns.RcodeRefused {
+		return Refused
+	}
 	if resp.Rcode != dns.RcodeSuccess {
 		return Reachable
 	}
@@ -228,7 +234,7 @@ const hostNote = "this ran on the Pi-hole host, which usually needs to reach ups
 // EvaluatePlain turns the port 53 probes into the result of check 4.
 func EvaluatePlain(probes []Probe, onPiholeHost bool) report.Result {
 	res := report.Result{ID: 4, Name: "Outbound plain DNS (port 53)"}
-	open, intercepted, noRoute := summarize(probes)
+	open, intercepted, refused, noRoute := summarize(probes)
 	switch {
 	case len(open) > 0:
 		res.Status = report.Open
@@ -250,6 +256,9 @@ func EvaluatePlain(probes []Probe, onPiholeHost bool) report.Result {
 		res.Status = report.OK
 		res.Summary = "Public DNS resolvers can't be reached on port 53."
 	}
+	for _, l := range refused {
+		res.Details = append(res.Details, l+": the query is probably intercepted, and devices can't resolve through it")
+	}
 	if len(noRoute) > 0 {
 		res.Details = append(res.Details, "not tested, this machine has no route to: "+strings.Join(noRoute, ", "))
 	}
@@ -259,7 +268,7 @@ func EvaluatePlain(probes []Probe, onPiholeHost bool) report.Result {
 // EvaluateTLS turns the port 853 probes into the result of check 5.
 func EvaluateTLS(probes []Probe, onPiholeHost bool) report.Result {
 	res := report.Result{ID: 5, Name: "DNS over TLS (port 853)"}
-	open, _, noRoute := summarize(probes)
+	open, _, _, noRoute := summarize(probes)
 	unverified := slices.ContainsFunc(probes, func(p Probe) bool { return p.Outcome == Unverified })
 	switch {
 	case len(open) > 0:
@@ -290,7 +299,7 @@ func EvaluateTLS(probes []Probe, onPiholeHost bool) report.Result {
 // summarize groups the probes per provider and transports, e.g.
 // "8.8.8.8 (Google) answers over TCP, UDP" or
 // "4.2.2.1, 4.2.2.2 (Level 3) answer over UDP".
-func summarize(probes []Probe) (open, intercepted, noRoute []string) {
+func summarize(probes []Probe) (open, intercepted, refused, noRoute []string) {
 	type key struct {
 		addr netip.Addr
 		name string
@@ -331,11 +340,12 @@ func summarize(probes []Probe) (open, intercepted, noRoute []string) {
 	}
 	open = lines(Reachable, "answers", "answer")
 	intercepted = lines(Intercepted, "is redirected to Pi-hole", "are redirected to Pi-hole")
+	refused = lines(Refused, "answers REFUSED", "answer REFUSED")
 	for k := range byOutcome[NoRoute] {
 		noRoute = appendUnique(noRoute, k.addr.String())
 	}
 	sort.Strings(noRoute)
-	return open, intercepted, noRoute
+	return open, intercepted, refused, noRoute
 }
 
 func appendUnique(list []string, s string) []string {

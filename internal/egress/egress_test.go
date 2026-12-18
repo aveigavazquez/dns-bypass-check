@@ -86,6 +86,18 @@ func TestEvaluatePlain(t *testing.T) {
 			wantDetails: []string{"no route to: 2001:4860:4860::8888"},
 		},
 		{
+			name:        "every query refused",
+			probes:      probes(gg4, "UDP", Refused, gg4, "TCP", Refused, cf4, "UDP", Blocked),
+			want:        report.OK,
+			wantDetails: []string{"8.8.8.8 (Google) answers REFUSED over TCP, UDP"},
+		},
+		{
+			name:        "one refused, another open",
+			probes:      probes(gg4, "UDP", Refused, cf4, "UDP", Reachable),
+			want:        report.Open,
+			wantDetails: []string{"1.1.1.1 (Cloudflare) answers over UDP", "8.8.8.8 (Google) answers REFUSED over UDP"},
+		},
+		{
 			name:   "no route to any resolver",
 			probes: probes(gg4, "UDP", NoRoute, gg4, "TCP", NoRoute, gg6, "UDP", NoRoute),
 			want:   report.Skipped,
@@ -140,7 +152,7 @@ func TestPlainOutcome(t *testing.T) {
 		{"redirected to Pi-hole", answer(dns.RcodeSuccess, "192.168.1.145"), Intercepted},
 		{"ISP rewrites NXDOMAIN to its search page", answer(dns.RcodeSuccess, "92.242.132.24"), Reachable},
 		{"NOERROR without records", answer(dns.RcodeSuccess), Reachable},
-		{"REFUSED", answer(dns.RcodeRefused), Reachable},
+		{"REFUSED", answer(dns.RcodeRefused), Refused},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
