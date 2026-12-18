@@ -146,7 +146,7 @@ func run() int {
 	parallel(func() { dot = egress.ProbeTLS(ctx, egress.Resolvers, *timeout) })
 	parallel(func() { canaries = canary.Query(ctx, pihole, canary.Names, *timeout) })
 	parallel(func() {
-		api = apicheck.Run(ctx, apicheck.Config{URL: *apiURL, Password: password, Insecure: *apiInsecure, Timeout: *timeout}, apicheck.SystemLookup)
+		api = apicheck.Run(ctx, apicheck.Config{URL: *apiURL, Password: password, Insecure: *apiInsecure, Timeout: *timeout, SeveralPiholes: severalPiholes(pihole)}, apicheck.SystemLookup)
 	})
 	wg.Wait()
 
@@ -262,6 +262,8 @@ func runWatch(cfg apicheck.Config, asJSON bool) int {
 			return
 		}
 		fmt.Println(watchLine(s))
+	}, func(err error) {
+		fmt.Fprintln(os.Stderr, "warning:", err, "(trying again)")
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -494,6 +496,18 @@ func piholeAddrs(arg string, ifi *net.Interface) ([]netip.Addr, error) {
 		return nil, fmt.Errorf("interface %s has no addresses, pass -pihole", ifi.Name)
 	}
 	return out, nil
+}
+
+// severalPiholes tells whether the addresses belong to more than one Pi-hole.
+// Only IPv4 ones count: a single Pi-hole often has several IPv6 addresses.
+func severalPiholes(addrs []netip.Addr) bool {
+	n := 0
+	for _, a := range addrs {
+		if a.Is4() {
+			n++
+		}
+	}
+	return n > 1
 }
 
 // checkDefaultPihole returns an error when none of this machine's addresses,
