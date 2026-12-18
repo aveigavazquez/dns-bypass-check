@@ -368,6 +368,12 @@ cd dns-bypass-check_*_linux_arm64
 
 `SHA256SUMS` lets you verify the download (`sha256sum -c SHA256SUMS --ignore-missing`).
 
+**Windows 11:** the `.exe` isn't signed, so
+[Smart App Control](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003)
+may block it, and Windows has no exception for a single app. You don't need to
+turn it off: run the tool on the Pi-hole machine or another Linux computer
+instead, which also runs more of the checks.
+
 With Go 1.26 or newer you can also build it yourself:
 
 ```
