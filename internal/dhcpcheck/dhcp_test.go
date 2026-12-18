@@ -11,9 +11,9 @@ import (
 )
 
 var (
-	pihole = []netip.Addr{netip.MustParseAddr("192.168.1.145"), netip.MustParseAddr("fd00::145")}
-	ph4    = netip.MustParseAddr("192.168.1.145")
-	ph6    = netip.MustParseAddr("fd00::145")
+	pihole = []netip.Addr{netip.MustParseAddr("192.168.1.53"), netip.MustParseAddr("fd00::53")}
+	ph4    = netip.MustParseAddr("192.168.1.53")
+	ph6    = netip.MustParseAddr("fd00::53")
 	google = netip.MustParseAddr("8.8.8.8")
 	isp6   = netip.MustParseAddr("2001:db8::53")
 	// router passes every query on to Pi-hole.
@@ -30,8 +30,8 @@ func TestEvaluate4(t *testing.T) {
 		detail string
 	}{
 		{"no server", nil, report.Skipped, ""},
-		{"Pi-hole as the only DNS server", []Offer{{"192.168.1.1", []netip.Addr{ph4}}}, report.Warn, "hands out Pi-hole as its only DNS server (192.168.1.145)"},
-		{"Pi-hole handed out twice", []Offer{{"192.168.1.1", []netip.Addr{ph4, ph4}}}, report.OK, "only Pi-hole (192.168.1.145, 192.168.1.145)"},
+		{"Pi-hole as the only DNS server", []Offer{{"192.168.1.1", []netip.Addr{ph4}}}, report.Warn, "hands out Pi-hole as its only DNS server (192.168.1.53)"},
+		{"Pi-hole handed out twice", []Offer{{"192.168.1.1", []netip.Addr{ph4, ph4}}}, report.OK, "only Pi-hole (192.168.1.53, 192.168.1.53)"},
 		{"Pi-hole plus 8.8.8.8", []Offer{{"192.168.1.1", []netip.Addr{ph4, google}}}, report.Open, "8.8.8.8, which is not Pi-hole"},
 		{"no DNS option", []Offer{{"192.168.1.1", nil}}, report.Warn, "no DNS server"},
 		{"two servers, both fine", []Offer{{"192.168.1.1", []netip.Addr{ph4, ph4}}, {"192.168.1.66", []netip.Addr{ph4, ph4}}}, report.Warn, "2 DHCP servers"},
@@ -105,7 +105,7 @@ func TestEvaluate4SolePihole(t *testing.T) {
 	}
 
 	// A second, different Pi-hole as secondary is fine too.
-	second := netip.MustParseAddr("192.168.1.146")
+	second := netip.MustParseAddr("192.168.1.55")
 	got = Evaluate4([]Offer{{"192.168.1.1", []netip.Addr{ph4, second}}},
 		[]netip.Addr{ph4, second}, forwards, 3*time.Second)
 	check(t, got, report.OK, "only Pi-hole")
@@ -123,7 +123,7 @@ func TestEvaluate4SolePihole(t *testing.T) {
 }
 
 func TestOfferDNSKeepsRepeats(t *testing.T) {
-	got := offerDNS([]net.IP{net.ParseIP("192.168.1.145"), net.ParseIP("192.168.1.145")})
+	got := offerDNS([]net.IP{net.ParseIP("192.168.1.53"), net.ParseIP("192.168.1.53")})
 	if len(got) != 2 || got[0] != ph4 || got[1] != ph4 {
 		t.Fatalf("offerDNS = %v, want Pi-hole twice", got)
 	}

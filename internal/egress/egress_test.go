@@ -134,7 +134,7 @@ func TestProbeTLSSkipsResolversWithoutDoT(t *testing.T) {
 }
 
 func TestPlainOutcome(t *testing.T) {
-	isPihole := map[netip.Addr]bool{netip.MustParseAddr("192.168.1.145"): true}
+	isPihole := map[netip.Addr]bool{netip.MustParseAddr("192.168.1.53"): true}
 	answer := func(rcode int, ips ...string) *dns.Msg {
 		m := new(dns.Msg)
 		m.Rcode = rcode
@@ -149,7 +149,7 @@ func TestPlainOutcome(t *testing.T) {
 		want Outcome
 	}{
 		{"public resolver: NXDOMAIN", answer(dns.RcodeNameError), Reachable},
-		{"redirected to Pi-hole", answer(dns.RcodeSuccess, "192.168.1.145"), Intercepted},
+		{"redirected to Pi-hole", answer(dns.RcodeSuccess, "192.168.1.53"), Intercepted},
 		{"ISP rewrites NXDOMAIN to its search page", answer(dns.RcodeSuccess, "92.242.132.24"), Reachable},
 		{"NOERROR without records", answer(dns.RcodeSuccess), Reachable},
 		{"REFUSED", answer(dns.RcodeRefused), Refused},

@@ -40,6 +40,10 @@ The numbers are the checks below. Check 0 makes sure Pi-hole answers at all (if
 it doesn't, devices fall back to their other server), and check 7 sends a
 test query and asks Pi-hole's API whether it arrived.
 
+**"But my dashboard shows every device and thousands of blocked queries."**
+The dashboard and ad-block test pages only show what goes *through* Pi-hole. A
+query sent to 8.8.8.8 doesn't show up as "not blocked": it isn't there at all.
+
 ## What it finds
 
 | # | Bypass | Typical symptom |
@@ -49,7 +53,7 @@ test query and asks Pi-hole's API whether it arrived.
 | 2 | **DHCPv6** hands out a DNS server that is not Pi-hole | Windows or macOS laptops skip Pi-hole on IPv6 |
 | 3 | **DHCP** hands out a second DNS server (often 8.8.8.8 or the router), or there are two DHCP servers | Blocking works only some of the time |
 | 4 | Devices can reach public DNS servers (8.8.8.8, 1.1.1.1, 9.9.9.9, and the ones some IoT devices hardcode: 114.114.114.114, 223.5.5.5, 208.67.222.222, 4.2.2.x) on **port 53** | Smart TVs, Chromecast, cameras and some apps with a hardcoded DNS server ignore Pi-hole |
-| 5 | Devices can use **DNS over TLS** (port 853) | Android "Private DNS" bypasses Pi-hole and encrypts its queries |
+| 5 | Devices can use **DNS over TLS** (port 853) | A phone with Android's "Private DNS" set by hand to a provider, or an app with its own DNS over TLS, never shows up in the log |
 | 6 | Pi-hole doesn't stop browsers and OSes from switching to **encrypted DNS** (Firefox DNS over HTTPS, iCloud Private Relay, Windows 11 resolver discovery) | Firefox or iPhones show ads; their queries vanish from the log |
 | 7 | A test query from this device **never reaches Pi-hole** (through the Pi-hole API) | The device simply doesn't use Pi-hole |
 | 8 | Devices that are on the network but **stopped asking Pi-hole** (only with `-silent`, through the Pi-hole API) | A TV or phone that used to show up in the dashboard no longer does |
@@ -96,10 +100,10 @@ What your network allows
             Fix: On the router or firewall, block outgoing DNS (UDP and TCP port 53) from every device except Pi-hole, or better, redirect it to Pi-hole with a NAT rule so hardcoded devices keep working. ...
 
 [OPEN]    5  DNS over TLS (port 853)
-            Devices can send encrypted DNS over TLS to public resolvers, which Pi-hole can neither see nor filter (Android's Private DNS uses this).
+            Devices can send encrypted DNS over TLS to public resolvers, which Pi-hole can neither see nor filter (for example Android's Private DNS set to a provider).
             - 1.1.1.1 (Cloudflare) answers over TLS
             - ...
-            Fix: Block outgoing TCP port 853 on the router or firewall. ...
+            Fix: Block outgoing port 853 (TCP, and UDP for DNS over QUIC) on the router or firewall. ...
 
 [WARN]    6  Encrypted DNS canary names
             Pi-hole resolves the hostnames of some public DNS over HTTPS resolvers, so a client set to one of them can find it and bypass Pi-hole.
@@ -142,15 +146,24 @@ The checks don't all prove the same thing, so don't over-read a result:
   address ignores both, and DNS over HTTPS runs on port 443, where it
   can't be told apart from normal HTTPS traffic — so this tool can't
   detect it.
+- **Closing port 853 doesn't stop DNS over HTTP/3.** Check 5 only tests DNS
+  over TLS. Recent Android versions with Private DNS set by hand to
+  `dns.google` or `cloudflare-dns.com`
+  [also use HTTP/3](https://security.googleblog.com/2022/07/dns-over-http3-in-android.html),
+  on UDP port 443. Blocking those names in Pi-hole is what covers them
+  (check 6). Private DNS on "Automatic", the default, uses the DNS server the
+  network hands out, so checks 1 to 3 are the ones that matter there.
 - **A firewall can treat devices differently.** The results are measured
   from the machine the tool runs on; a rule that lets that machine reach
-  port 53 or 853 may block the TV, or the other way round. Run it from a
-  regular device too before trusting an OK.
+  port 53 or 853 may block the TV, or the other way round. Run it from
+  another computer too before trusting an OK.
 
 ## Usage
 
-Run it on the Pi-hole machine, or on any other computer on the same network
-and tell it where Pi-hole is:
+Run it on the Pi-hole machine, or on another computer on the same network
+(Linux, macOS or Windows) and tell it where Pi-hole is. It checks what the
+network lets any device do, not the settings of one device; for a phone or TV,
+see [below](#check-a-phone-tablet-or-tv).
 
 ```
 ./dns-bypass-check
@@ -171,6 +184,13 @@ and tell it where Pi-hole is:
   stay SKIPPED instead of OK. A static DNS setup or IPv6 turned off on this
   computer hides what other devices get, and only the full probe finds a
   second DHCP server.
+- What the privileges are for:
+  - Check 1 asks routers for their IPv6 announcements and listens for them:
+    raw ICMPv6 (`CAP_NET_RAW`).
+  - Check 2 sends a DHCPv6 Information-Request from port 546, below 1024
+    (`CAP_NET_BIND_SERVICE`).
+  - Check 3 sends a DHCP Discover from port 68 on a raw socket
+    (`CAP_NET_RAW`).
 - For the full probe, run it once with `sudo`, or on Linux grant just the
   two permissions it needs to the binary, and every later run is a normal
   user again:
@@ -181,13 +201,17 @@ and tell it where Pi-hole is:
   also ignored on filesystems mounted `nosuid`.
 - The tool only reads: it never changes your network, router or Pi-hole, and
   the DHCP checks never take an address.
+- No telemetry. What leaves your network is the test queries and connections
+  to public DNS resolvers (checks 4 and 5), and the names that check 6 asks
+  Pi-hole for and Pi-hole passes on to its upstream when it doesn't block
+  them.
 
 <details>
 <summary>More options and notes</summary>
 
 - List every Pi-hole you run with `-pihole`; otherwise a second Pi-hole is
   reported as a foreign DNS server.
-- Run it from a regular device too: firewalls often let the Pi-hole machine
+- Run it from another computer too: firewalls often let the Pi-hole machine
   itself reach the internet's DNS servers, so checks 4 and 5 may look open on
   the Pi-hole host only.
 - Check 7 needs the Pi-hole v6 API and an app password (Settings > Web

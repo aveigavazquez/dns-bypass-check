@@ -15,7 +15,7 @@ import (
 )
 
 func TestCheckDefaultPihole(t *testing.T) {
-	v4 := netip.MustParseAddr("192.168.1.141")
+	v4 := netip.MustParseAddr("192.168.1.56")
 	ll := netip.MustParseAddr("fe80::1")
 	addrs := []netip.Addr{v4, ll}
 	refused := errors.New("connection refused")
@@ -38,7 +38,7 @@ func TestCheckDefaultPihole(t *testing.T) {
 			if err == nil {
 				return
 			}
-			for _, want := range []string{"192.168.1.141", "fe80::1", "-pihole"} {
+			for _, want := range []string{"192.168.1.56", "fe80::1", "-pihole"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("error %q does not mention %q", err, want)
 				}
@@ -48,9 +48,9 @@ func TestCheckDefaultPihole(t *testing.T) {
 }
 
 func TestUnreachablePihole(t *testing.T) {
-	reach := dnsreach.Evaluate([]dnsreach.Reply{{Addr: netip.MustParseAddr("192.168.1.145"), Err: errors.New("boom")}})
+	reach := dnsreach.Evaluate([]dnsreach.Reply{{Addr: netip.MustParseAddr("192.168.1.53"), Err: errors.New("boom")}})
 	msg := unreachablePihole(reach).Error()
-	for _, want := range []string{"-pihole", "192.168.1.145: no answer (boom)", "Fix: "} {
+	for _, want := range []string{"-pihole", "192.168.1.53: no answer (boom)", "Fix: "} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message %q does not mention %q", msg, want)
 		}
@@ -58,7 +58,7 @@ func TestUnreachablePihole(t *testing.T) {
 }
 
 func TestForeignServers(t *testing.T) {
-	ph := netip.MustParseAddr("192.168.1.145")
+	ph := netip.MustParseAddr("192.168.1.53")
 	router := netip.MustParseAddr("192.168.1.1")
 	fritz := netip.MustParseAddr("fd00::1")
 	google := netip.MustParseAddr("8.8.8.8")

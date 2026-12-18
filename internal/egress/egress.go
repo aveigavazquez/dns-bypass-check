@@ -273,12 +273,12 @@ func EvaluateTLS(probes []Probe, onPiholeHost bool) report.Result {
 	switch {
 	case len(open) > 0:
 		res.Status = report.Open
-		res.Summary = "Devices can send encrypted DNS over TLS to public resolvers, which Pi-hole can neither see nor filter (Android's Private DNS uses this)."
+		res.Summary = "Devices can send encrypted DNS over TLS to public resolvers, which Pi-hole can neither see nor filter (for example Android's Private DNS set to a provider)."
 		res.Details = open
 		if onPiholeHost {
 			res.Details = append(res.Details, hostNote)
 		}
-		res.Fix = "Block outgoing TCP port 853 on the router or firewall. Android phones with Private DNS set to \"Automatic\" then fall back to Pi-hole; phones set to a specific provider hostname will lose DNS until it is switched back to \"Automatic\" or \"Off\"."
+		res.Fix = "Block outgoing port 853 (TCP, and UDP for DNS over QUIC) on the router or firewall. Android's Private DNS on \"Automatic\" isn't affected: it uses the DNS server the network hands out. A phone set by hand to a provider loses DNS until that is changed, except with dns.google and cloudflare-dns.com: recent Android versions also reach those over HTTP/3 (UDP port 443), so block these two names in Pi-hole as well."
 	case noneTested(probes):
 		res.Status = report.Skipped
 		res.Summary = "This machine has no route to any public resolver, so nothing could be tested."

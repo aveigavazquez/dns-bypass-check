@@ -5,6 +5,11 @@
 - `-silent 6h` adds check 8: devices that are on the network but haven't sent
   Pi-hole a query for that long, read from Pi-hole's network table. It needs
   `-api` and is a warning, never OPEN (#18).
+- The fix of check 3 says what to do when the router can't change its DNS
+  server or turn DHCP off (#23).
+- Check 5 no longer suggests that Android's Private DNS skips Pi-hole by
+  default, and its fix covers `dns.google` and `cloudflare-dns.com`, which
+  Android also reaches over HTTP/3 (#34).
 
 ## v0.3.0 (2026-12-18)
 

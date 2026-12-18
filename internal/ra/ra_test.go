@@ -13,9 +13,9 @@ var (
 	router  = netip.MustParseAddr("fe80::1")
 	router2 = netip.MustParseAddr("fe80::2")
 	pihole  = []netip.Addr{
-		netip.MustParseAddr("192.168.1.145"),
-		netip.MustParseAddr("fd00::145"),
-		netip.MustParseAddr("fe80::145"),
+		netip.MustParseAddr("192.168.1.53"),
+		netip.MustParseAddr("fd00::53"),
+		netip.MustParseAddr("fe80::53"),
 	}
 	isp = netip.MustParseAddr("2a01:db8::53")
 	// fritz is a router's own address; it forwards every query to Pi-hole.
@@ -41,12 +41,12 @@ func TestEvaluate(t *testing.T) {
 		},
 		{
 			name: "router advertises Pi-hole",
-			ads:  []Advert{{Router: router, DNS: []netip.Addr{netip.MustParseAddr("fd00::145")}}},
+			ads:  []Advert{{Router: router, DNS: []netip.Addr{netip.MustParseAddr("fd00::53")}}},
 			want: report.OK,
 		},
 		{
 			name: "router advertises Pi-hole's link-local address",
-			ads:  []Advert{{Router: router, DNS: []netip.Addr{netip.MustParseAddr("fe80::145")}}},
+			ads:  []Advert{{Router: router, DNS: []netip.Addr{netip.MustParseAddr("fe80::53")}}},
 			want: report.OK,
 		},
 		{
@@ -58,7 +58,7 @@ func TestEvaluate(t *testing.T) {
 		{
 			name: "Pi-hole and the ISP resolver together",
 			ads: []Advert{{Router: router, DNS: []netip.Addr{
-				netip.MustParseAddr("fd00::145"), isp,
+				netip.MustParseAddr("fd00::53"), isp,
 			}}},
 			want:       report.Open,
 			wantDetail: "2a01:db8::53",
@@ -66,7 +66,7 @@ func TestEvaluate(t *testing.T) {
 		{
 			name: "second router on the link advertises the ISP resolver",
 			ads: []Advert{
-				{Router: router, DNS: []netip.Addr{netip.MustParseAddr("fd00::145")}},
+				{Router: router, DNS: []netip.Addr{netip.MustParseAddr("fd00::53")}},
 				{Router: router2, DNS: []netip.Addr{isp}},
 			},
 			want:       report.Open,
@@ -131,7 +131,7 @@ func TestEvaluate(t *testing.T) {
 func TestEvaluateFixSuggestsPassingPiholeIPv6(t *testing.T) {
 	got := Evaluate(
 		[]Advert{{Router: router, DNS: []netip.Addr{isp}}},
-		[]netip.Addr{netip.MustParseAddr("192.168.1.145")},
+		[]netip.Addr{netip.MustParseAddr("192.168.1.53")},
 		nil, 3*time.Second,
 	)
 	if got.Status != report.Open {

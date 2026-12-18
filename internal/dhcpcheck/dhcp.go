@@ -122,7 +122,7 @@ const (
 // Fix4Foreign and Fix6Foreign are how to stop DHCP and DHCPv6 from handing
 // out a DNS server that isn't Pi-hole.
 const (
-	Fix4Foreign = "In the router's LAN / DHCP settings, set Pi-hole's address as the only DNS server, in both the primary and secondary fields if the router has two; a different secondary one such as 8.8.8.8 is used whenever a device feels like it. If the router can't, turn its DHCP server off and enable Pi-hole's, with dhcp.multiDNS on. If a listed address is a second Pi-hole, pass it with -pihole." + rebindHint
+	Fix4Foreign = "In the router's LAN / DHCP settings, set Pi-hole's address as the only DNS server, in both the primary and secondary fields if the router has two; a different secondary one such as 8.8.8.8 is used whenever a device feels like it. If the router can't, turn its DHCP server off and enable Pi-hole's, with dhcp.multiDNS on; don't leave both running, or devices take whichever answers first. If it allows neither, as many ISP routers do, set Pi-hole as the DNS server by hand on the devices that matter, or put your own router behind it (in bridge or modem mode if it has one) and let that router or Pi-hole do DHCP. If a listed address is a second Pi-hole, pass it with -pihole." + rebindHint
 	Fix6Foreign = "In the router's IPv6 / DHCPv6 settings, hand out Pi-hole's IPv6 address as DNS server, or turn DHCPv6 off. If a listed address is a second Pi-hole, pass it with -pihole." + rebindHint
 )
 

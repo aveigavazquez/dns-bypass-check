@@ -111,15 +111,15 @@ func servePiHole(t *testing.T, ips ...string) uint16 {
 }
 
 func TestInspect(t *testing.T) {
-	pihole := []netip.Addr{netip.MustParseAddr("192.168.1.145"), netip.MustParseAddr("fd00::145")}
+	pihole := []netip.Addr{netip.MustParseAddr("192.168.1.53"), netip.MustParseAddr("fd00::53")}
 	server := loopback[0] // every test server listens on 127.0.0.1
 	tests := []struct {
 		name               string
 		port               uint16
 		forwards, isPihole bool
 	}{
-		{"router forwards to Pi-hole", servePiHole(t, "192.168.1.145"), true, false},
-		{"Pi-hole itself on an address that wasn't given", servePiHole(t, "127.0.0.1", "192.168.1.145"), false, true},
+		{"router forwards to Pi-hole", servePiHole(t, "192.168.1.53"), true, false},
+		{"Pi-hole itself on an address that wasn't given", servePiHole(t, "127.0.0.1", "192.168.1.53"), false, true},
 		{"ISP resolver: NXDOMAIN for pi.hole", servePiHole(t), false, false},
 		{"another Pi-hole answers with its own address", servePiHole(t, "127.0.0.1"), false, false},
 		{"nothing listening", freePort(t), false, false},
