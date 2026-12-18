@@ -17,6 +17,7 @@ import (
 
 	"github.com/miekg/dns"
 
+	"github.com/aveigavazquez/dns-bypass-check/internal/dnsreach"
 	"github.com/aveigavazquez/dns-bypass-check/internal/report"
 )
 
@@ -113,12 +114,11 @@ func query(ctx context.Context, servers, pihole []netip.Addr, zone string, port 
 
 func queryOne(ctx context.Context, server string, pihole []netip.Addr, names []Name, timeout time.Duration) []Answer {
 	out := make([]Answer, len(names))
-	c := &dns.Client{Net: "udp", Timeout: timeout}
 	for i, n := range names {
 		out[i].Name = n
 		msg := new(dns.Msg)
 		msg.SetQuestion(n.Domain, n.Type)
-		resp, _, err := c.ExchangeContext(ctx, msg, server)
+		resp, err := dnsreach.Exchange(ctx, msg, server, timeout)
 		if err != nil {
 			out[i].Verdict = Failed
 			out[i].Detail = err.Error()
@@ -290,6 +290,9 @@ func Evaluate(answers []Answer) report.Result {
 	case failed > 0:
 		res.Status = report.Skipped
 		res.Summary = "Pi-hole did not answer the canary queries."
+		if failed < len(answers) {
+			res.Summary = "Pi-hole did not answer some of the canary queries, so this check is incomplete. The names it did answer are fine."
+		}
 		return res
 	default:
 		res.Status = report.OK
