@@ -28,8 +28,8 @@
 - Checks 1, 2 and 3 work without root: when they can't probe the network
   (no privileges, a DHCPv6 client holding port 546, Windows, macOS), they
   read the DNS servers this computer already got. A foreign server there is
-  OPEN (WARN when it comes from `/etc/resolv.conf`, which may hold VPN or
-  hand-set servers); nothing found stays SKIPPED. Each result in `-json` has
+  OPEN (WARN when it comes from `/etc/resolv.conf`, or from systemd-resolved
+  without NetworkManager, which may hold VPN or hand-set servers, #66); nothing found stays SKIPPED. Each result in `-json` has
   a new `source` field, `probe` or `system` (#32).
 - Check 1 no longer says OK when IPv6 is off on the checked interface: it
   heard nothing because the kernel drops every IPv6 packet there. It is now

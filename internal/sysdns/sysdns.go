@@ -35,9 +35,10 @@ type Config struct {
 	Ignores4, Ignores6 bool
 	// Source names where the servers were read, for the report.
 	Source string
-	// Global is true for a list that covers every interface, such as
-	// /etc/resolv.conf: a server there may come from a VPN or be set by hand.
-	Global bool
+	// Unsure is true when the source doesn't say where a server came from:
+	// /etc/resolv.conf, which covers every interface, or systemd-resolved
+	// without NetworkManager. It may be set by hand or come from a VPN.
+	Unsure bool
 	// Shown are servers left out because another check already reported
 	// them from its own probe, named by ShownBy.
 	Shown   []netip.Addr
@@ -239,8 +240,8 @@ func ParseScutil(out, iface string) []netip.Addr {
 // for a check whose own probe couldn't run. base is that check's SKIPPED
 // result, whose summary says why. fix is the check's usual fix.
 //
-// A foreign server becomes OPEN (WARN when it comes from a global list that
-// may hold VPN or hand-set servers); anything else stays SKIPPED, because the
+// A foreign server becomes OPEN (WARN when the source doesn't say whether
+// it came from the network); anything else stays SKIPPED, because the
 // configuration only covers what this computer accepted.
 func Evaluate(base report.Result, v6 bool, cfg Config, readErr error, pihole []netip.Addr, forwards map[netip.Addr]bool, fix string) report.Result {
 	res := base
@@ -301,7 +302,7 @@ func Evaluate(base report.Result, v6 bool, cfg Config, readErr error, pihole []n
 	res.Source = report.SourceSystem
 	res.Fix = fix
 	res.Details = []string{fmt.Sprintf("this computer uses %s, which is not Pi-hole", join(foreign))}
-	if cfg.Global {
+	if cfg.Unsure {
 		res.Status = report.Warn
 		res.Summary = fmt.Sprintf("This computer uses an %s DNS server that is not Pi-hole. It may come from the network, or be set by hand or by a VPN: %s doesn't say.", famName, cfg.Source)
 		res.Details = append(res.Details, source)
