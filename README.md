@@ -52,6 +52,7 @@ test query and asks Pi-hole's API whether it arrived.
 | 5 | Devices can use **DNS over TLS** (port 853) | Android "Private DNS" bypasses Pi-hole and encrypts its queries |
 | 6 | Pi-hole doesn't stop browsers and OSes from switching to **encrypted DNS** (Firefox DNS over HTTPS, iCloud Private Relay, Windows 11 resolver discovery) | Firefox or iPhones show ads; their queries vanish from the log |
 | 7 | A test query from this device **never reaches Pi-hole** (through the Pi-hole API) | The device simply doesn't use Pi-hole |
+| 8 | Devices that are on the network but **stopped asking Pi-hole** (only with `-silent`, through the Pi-hole API) | A TV or phone that used to show up in the dashboard no longer does |
 
 ### Example
 
@@ -197,6 +198,10 @@ and tell it where Pi-hole is:
   plain `http://` to another machine sends the password in clear text, so
   the tool warns about it (on the Pi-hole host itself,
   `-api http://127.0.0.1:<port>/api` is fine).
+- `-silent 6h`, together with `-api`, adds check 8: the devices Pi-hole's host
+  has seen in the last hour that haven't sent Pi-hole a query for six hours.
+  It's a hint and never more than a warning, since a device may just be idle.
+  It only knows devices that asked Pi-hole at least once.
 - `-json` prints machine-readable results: an object with `version`,
   `interface`, `pihole` (the addresses checked against) and `results`. Each
   result has a `source`: `probe` when the check measured the network,
@@ -356,7 +361,7 @@ computer's DNS settings instead (see [Usage](#usage)):
 | 2 DHCPv6 | ✅ | untested | ✅ |
 | 3 DHCPv4 | ✅ | settings only, untested | settings only |
 | 4–6 Ports 53 and 853, canary names | ✅ | untested | ✅ |
-| 7 Pi-hole API | ✅ | untested | untested |
+| 7–8 Pi-hole API | ✅ | untested | untested |
 
 The settings come from systemd-resolved, NetworkManager or `/etc/resolv.conf`
 on Linux, `scutil --dns` on macOS and the adapter settings on Windows.
@@ -364,7 +369,8 @@ on Linux, `scutil --dns` on macOS and the adapter settings on Windows.
 ### Pi-hole versions
 
 Built for Pi-hole v6. With Pi-hole v5, checks 1 to 6 work (check 6 suggests
-the v5 settings) and check 7 is skipped, since v5's API is different.
+the v5 settings) and checks 7 and 8 are skipped, since v5's
+API is different.
 
 ## How it compares
 

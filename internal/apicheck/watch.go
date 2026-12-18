@@ -2,7 +2,6 @@ package apicheck
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"net/http"
@@ -41,12 +40,7 @@ const maxFailures = 30
 // API stops answering it calls failing once and keeps trying; lookups logged
 // in the meantime are reported when it's back.
 func Watch(ctx context.Context, cfg Config, every time.Duration, found func(Sighting), failing func(error)) error {
-	c := &client{base: strings.TrimRight(cfg.URL, "/"), http: &http.Client{
-		Timeout: cfg.Timeout,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: cfg.Insecure}, //nolint:gosec // opt-in for self-signed Pi-hole certificates
-		},
-	}}
+	c := newClient(cfg)
 	if err := c.login(ctx, cfg.Password); err != nil {
 		var status statusError
 		if errors.As(err, &status) && status.code == http.StatusNotFound {

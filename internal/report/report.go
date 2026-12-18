@@ -105,8 +105,8 @@ func AnyOpen(results []Result) bool {
 }
 
 // WriteText renders the results for a human reader. Checks 1 to 6 and
-// check 7 get a heading each, so the output itself says what they prove:
-// checks 1 to 6 show what the network allows, check 7 what reached
+// checks 7 and 8 get a heading each, so the output itself says what they
+// prove: checks 1 to 6 show what the network allows, 7 and 8 what reached
 // Pi-hole. Notes are printed once, after the summary line: they explain
 // something that applies to several results (for example how to grant
 // the privileges the skipped checks need) without repeating it under

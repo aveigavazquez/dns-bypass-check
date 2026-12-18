@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `-silent 6h` adds check 8: devices that are on the network but haven't sent
+  Pi-hole a query for that long, read from Pi-hole's network table. It needs
+  `-api` and is a warning, never OPEN (#18).
+
 ## v0.3.0 (2026-12-18)
 
 - **Breaking:** `-json` now prints an object with `version`, `interface`,

@@ -65,6 +65,7 @@ func run() int {
 		asJSON      = flag.Bool("json", false, "print the results as JSON")
 		showVer     = flag.Bool("version", false, "print the version and exit")
 		watch       = flag.Bool("watch", false, "instead of the checks, show each device that opens "+apicheck.PageURL+" (needs -api)")
+		silent      = flag.Duration("silent", 0, "also list devices that sent Pi-hole no query for this long, e.g. 6h (check 8, needs -api)")
 	)
 	flag.Parse()
 	if *showVer {
@@ -79,6 +80,11 @@ func run() int {
 			return exitError
 		}
 		return runWatch(apicheck.Config{URL: *apiURL, Password: password, Insecure: *apiInsecure, Timeout: *timeout}, *asJSON)
+	}
+
+	if *silent < 0 || *silent > 0 && *apiURL == "" {
+		fmt.Fprintln(os.Stderr, "error: -silent takes a time such as 6h and reads Pi-hole's network table, so it needs -api (for example https://pi.hole/api) and an app password")
+		return exitError
 	}
 
 	ifi, err := pickInterface(*ifaceName)
@@ -130,7 +136,7 @@ func run() int {
 		offers6, offers4    []dhcpcheck.Offer
 		plain, dot          []egress.Probe
 		canaries            []canary.Answer
-		api                 report.Result
+		api, silentDevices  report.Result
 		sys                 sysdns.Config
 		sysErr              error
 	)
@@ -152,9 +158,11 @@ func run() int {
 	parallel(func() { plain = egress.ProbePlain(ctx, egress.Resolvers, pihole, *timeout) })
 	parallel(func() { dot = egress.ProbeTLS(ctx, egress.Resolvers, *timeout) })
 	parallel(func() { canaries = canary.Query(ctx, answering, pihole, ifi.Name, canary.Names, *timeout) })
-	parallel(func() {
-		api = apicheck.Run(ctx, apicheck.Config{URL: *apiURL, Password: password, Insecure: *apiInsecure, Timeout: *timeout, SeveralPiholes: severalPiholes(pihole)}, apicheck.SystemLookup)
-	})
+	apiCfg := apicheck.Config{URL: *apiURL, Password: password, Insecure: *apiInsecure, Timeout: *timeout, SeveralPiholes: severalPiholes(pihole)}
+	parallel(func() { api = apicheck.Run(ctx, apiCfg, apicheck.SystemLookup) })
+	if *silent > 0 {
+		parallel(func() { silentDevices = apicheck.Silent(ctx, apiCfg, *silent, pihole) })
+	}
 	wg.Wait()
 
 	// A DNS server that looks foreign may be Pi-hole on an address that
@@ -208,6 +216,9 @@ func run() int {
 		canary.Evaluate(canaries),
 		api,
 	)
+	if *silent > 0 {
+		results = append(results, silentDevices)
+	}
 	for i := range results {
 		if results[i].Source == "" && results[i].Status != report.Skipped {
 			results[i].Source = report.SourceProbe
