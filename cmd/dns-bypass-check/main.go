@@ -114,6 +114,13 @@ func run() int {
 		return exitError
 	}
 	onHost := egress.IsLocal(pihole)
+	// Check 0 already reports the addresses that don't answer.
+	var answering []netip.Addr
+	for _, r := range replies {
+		if r.Answered() {
+			answering = append(answering, r.Addr)
+		}
+	}
 
 	// Everything runs at once; the slowest part is listening for answers.
 	var (
@@ -144,7 +151,7 @@ func run() int {
 	parallel(func() { sys, sysErr = sysdns.Read(ctx, ifi.Name) })
 	parallel(func() { plain = egress.ProbePlain(ctx, egress.Resolvers, pihole, *timeout) })
 	parallel(func() { dot = egress.ProbeTLS(ctx, egress.Resolvers, *timeout) })
-	parallel(func() { canaries = canary.Query(ctx, pihole, canary.Names, *timeout) })
+	parallel(func() { canaries = canary.Query(ctx, answering, pihole, ifi.Name, canary.Names, *timeout) })
 	parallel(func() {
 		api = apicheck.Run(ctx, apicheck.Config{URL: *apiURL, Password: password, Insecure: *apiInsecure, Timeout: *timeout}, apicheck.SystemLookup)
 	})
