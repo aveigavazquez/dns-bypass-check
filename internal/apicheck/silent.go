@@ -106,10 +106,10 @@ next:
 		res.Summary = "Pi-hole's network table has no device seen in the last hour."
 	case len(res.Details) == 0:
 		res.Status = report.OK
-		res.Summary = fmt.Sprintf("All %d devices Pi-hole knows and has seen in the last hour sent it a query in the last %s. Devices that never asked Pi-hole aren't in its table.", present, short(silent))
+		res.Summary = fmt.Sprintf("Every device Pi-hole knows and has seen in the last hour (%d) sent it a query in the last %s. Devices that never asked Pi-hole aren't in its table.", present, short(silent))
 	default:
 		res.Status = report.Warn
-		res.Summary = fmt.Sprintf("%d of the %d devices seen in the last hour sent Pi-hole no query in the last %s. They may use another DNS server, or just be idle or asleep.", len(res.Details), present, short(silent))
+		res.Summary = fmt.Sprintf("Some devices seen in the last hour (%d of %d) sent Pi-hole no query in the last %s. They may use another DNS server, or just be idle or asleep.", len(res.Details), present, short(silent))
 		res.Fix = "Use the device for a moment and run this again, or check it from its browser with -watch. If it stays silent, the open checks above are the likely ways out; also look for a DNS server set by hand, Private DNS or a VPN on it."
 		if severalPiholes {
 			res.Fix += " With more than one Pi-hole, it may be asking the other one: run this with -api pointing at that one too."

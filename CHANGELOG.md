@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 (2026-12-18)
 
 - `-silent 6h` adds check 8: devices that are on the network but haven't sent
   Pi-hole a query for that long, read from Pi-hole's network table. It needs
