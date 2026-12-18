@@ -25,6 +25,7 @@
   (#35).
 - Checks 1, 2 and 3 explain why a loopback (`::1`, `127.0.0.1`), unspecified
   or multicast address can't work as a DNS server (#36, #38).
+- The default interface is also found on hosts with only IPv6 (#8).
 - Windows: check 0 says "not tested" for an address without a route instead
   of "no answer", and check 2 says that a DHCPv6 client holds port 546
   instead of printing the raw error (#70).

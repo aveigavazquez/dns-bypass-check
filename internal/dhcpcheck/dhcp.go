@@ -244,7 +244,7 @@ func judge(offers []Offer, pihole []netip.Addr, forwards map[netip.Addr]bool, re
 			res.Details = append(res.Details, fmt.Sprintf("server %s hands out no DNS server", o.Server))
 		case len(bad) > 0:
 			foreign = true
-			res.Details = append(res.Details, fmt.Sprintf("server %s hands out %s, which is not Pi-hole", o.Server, join(bad)))
+			res.Details = append(res.Details, fmt.Sprintf("server %s hands out %s, %s", o.Server, join(bad), report.NotPihole(len(bad))))
 			res.Details = append(res.Details, report.ExplainUnusable(bad)...)
 		case len(fwd) == 0 && warnSole && len(o.DNS) == 1:
 			sole = true

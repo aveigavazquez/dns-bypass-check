@@ -136,6 +136,7 @@ func TestEvaluate(t *testing.T) {
 		detail  string // substring of some detail line
 	}{
 		{"foreign IPv4 server", false, perIface("192.168.1.2", "8.8.8.8"), nil, report.Open, report.SourceSystem, "most likely from DHCP", "this computer uses 8.8.8.8, which is not Pi-hole"},
+		{"two foreign servers", false, perIface("8.8.8.8", "1.1.1.1"), nil, report.Open, report.SourceSystem, "", "8.8.8.8, 1.1.1.1, which are not Pi-hole"},
 		{"foreign IPv6 server", true, perIface("192.168.1.2", "fe80::1"), nil, report.Open, report.SourceSystem, "Router Advertisement or DHCPv6", "fe80::1"},
 		{"the other family doesn't count", true, perIface("8.8.8.8", "fd00::2"), nil, report.Skipped, "", "only Pi-hole (fd00::2)", ""},
 		{"only Pi-hole", false, perIface("192.168.1.2"), nil, report.Skipped, "", "only covers what this computer accepted", ""},

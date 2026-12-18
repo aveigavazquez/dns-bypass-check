@@ -301,7 +301,7 @@ func Evaluate(base report.Result, v6 bool, cfg Config, readErr error, pihole []n
 
 	res.Source = report.SourceSystem
 	res.Fix = fix
-	res.Details = []string{fmt.Sprintf("this computer uses %s, which is not Pi-hole", join(foreign))}
+	res.Details = []string{fmt.Sprintf("this computer uses %s, %s", join(foreign), report.NotPihole(len(foreign)))}
 	if cfg.Unsure {
 		res.Status = report.Warn
 		res.Summary = fmt.Sprintf("This computer uses an %s DNS server that is not Pi-hole. It may come from the network, or be set by hand or by a VPN: %s doesn't say.", famName, cfg.Source)

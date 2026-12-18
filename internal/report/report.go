@@ -63,6 +63,14 @@ const (
 	SourceSystem = "system"
 )
 
+// NotPihole ends a detail line that lists n DNS servers.
+func NotPihole(n int) string {
+	if n == 1 {
+		return "which is not Pi-hole"
+	}
+	return "which are not Pi-hole"
+}
+
 // ExplainUnusable returns a detail line for each address in addrs that can
 // never work as a DNS server handed to other devices: a loopback address
 // (every device would ask itself), the unspecified address, or a multicast
