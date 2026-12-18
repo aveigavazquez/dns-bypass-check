@@ -53,13 +53,7 @@ func Run(ctx context.Context, cfg Config, lookup func(context.Context, string) e
 	if w := PlainHTTPWarning(cfg.URL); w != "" {
 		res.Details = append(res.Details, w)
 	}
-	c := &client{base: strings.TrimRight(cfg.URL, "/"), http: &http.Client{
-		Timeout: cfg.Timeout,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: cfg.Insecure}, //nolint:gosec // opt-in for self-signed Pi-hole certificates
-		},
-	}}
-
+	c := newClient(cfg)
 	if err := c.login(ctx, cfg.Password); err != nil {
 		res.Status = report.Skipped
 		res.Summary = "Could not log in to the Pi-hole API: " + err.Error()
@@ -162,6 +156,15 @@ type client struct {
 	base string
 	http *http.Client
 	sid  string
+}
+
+func newClient(cfg Config) *client {
+	return &client{base: strings.TrimRight(cfg.URL, "/"), http: &http.Client{
+		Timeout: cfg.Timeout,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: cfg.Insecure}, //nolint:gosec // opt-in for self-signed Pi-hole certificates
+		},
+	}}
 }
 
 func (c *client) login(ctx context.Context, password string) error {
