@@ -30,11 +30,17 @@ type Sighting struct {
 	Name   string    `json:"name,omitempty"`
 }
 
+// maxFailures is how many polls in a row may fail before Watch gives up: a
+// minute or more at one poll every 2 s, enough for Pi-hole to restart.
+const maxFailures = 30
+
 // Watch logs in to the API and calls found once for every device that looks
 // up a test name from the page, until ctx is done. It also reports lookups
 // from the minute before the call, which covers a page opened just before
-// and a clock on this machine that runs a little ahead of Pi-hole's.
-func Watch(ctx context.Context, cfg Config, every time.Duration, found func(Sighting)) error {
+// and a clock on this machine that runs a little ahead of Pi-hole's. When the
+// API stops answering it calls failing once and keeps trying; lookups logged
+// in the meantime are reported when it's back.
+func Watch(ctx context.Context, cfg Config, every time.Duration, found func(Sighting), failing func(error)) error {
 	c := &client{base: strings.TrimRight(cfg.URL, "/"), http: &http.Client{
 		Timeout: cfg.Timeout,
 		Transport: &http.Transport{
@@ -49,9 +55,13 @@ func Watch(ctx context.Context, cfg Config, every time.Duration, found func(Sigh
 		return fmt.Errorf("could not log in to the Pi-hole API: %w", err)
 	}
 	defer c.logout()
+	if err := c.domainsVisible(ctx); err != nil {
+		return err
+	}
 
 	since := time.Now().Add(-time.Minute)
 	seen := map[string]bool{}
+	failures := 0
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -64,7 +74,15 @@ func Watch(ctx context.Context, cfg Config, every time.Duration, found func(Sigh
 			}
 		}
 		if err != nil && ctx.Err() == nil {
-			return fmt.Errorf("could not read Pi-hole's query log: %w", err)
+			err = fmt.Errorf("could not read Pi-hole's query log: %w", err)
+			if failures++; failures == maxFailures {
+				return err
+			}
+			if failures == 1 {
+				failing(err)
+			}
+		} else {
+			failures = 0
 		}
 		for _, s := range list {
 			if key := s.ID + " " + s.Client; !seen[key] {

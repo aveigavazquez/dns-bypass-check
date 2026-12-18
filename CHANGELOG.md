@@ -44,4 +44,11 @@
 - `-watch`: check a phone, tablet or TV from its browser. Open
   https://aveigavazquez.github.io/dns-bypass-check/ on the device, and the
   tool shows its test id once the lookup reaches Pi-hole (needs `-api`, like
-  check 7) (#48).
+  check 7) (#48). It keeps trying when the API stops answering for a while
+  (#68).
+- Check 7 is SKIPPED and `-watch` stops with an error when Pi-hole hides the
+  domains in its query log (`misc.privacylevel` above 0): the test name can't
+  be found there, which looked like a bypass (#51, #71).
+- Check 7 warns instead of saying OPEN when `-pihole` has more than one IPv4
+  address and the test query isn't in the log of the Pi-hole given with
+  `-api`: it may have gone to the other one (#67).

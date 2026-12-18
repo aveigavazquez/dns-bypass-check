@@ -3,6 +3,7 @@ package apicheck
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,6 +20,7 @@ type fakePihole struct {
 	password  string
 	logged    []string // domains in the query log
 	loggedOut bool
+	privacy   int // misc.privacylevel
 }
 
 func (f *fakePihole) handler(t *testing.T) http.Handler {
@@ -40,6 +42,9 @@ func (f *fakePihole) handler(t *testing.T) http.Handler {
 			f.mu.Unlock()
 			w.WriteHeader(http.StatusGone)
 		}
+	})
+	mux.HandleFunc("/api/config/misc/privacylevel", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"config":{"misc":{"privacylevel":%d}}}`, f.privacy)
 	})
 	mux.HandleFunc("/api/queries", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-FTL-SID") != "s3cr3t" {
@@ -102,8 +107,26 @@ func TestRun(t *testing.T) {
 		})
 	}
 
+	// With a privacy level the log never shows the name: not a bypass.
+	hidden := &fakePihole{privacy: 1}
+	hiddenSrv := httptest.NewServer(hidden.handler(t))
+	defer hiddenSrv.Close()
+	got := Run(context.Background(), Config{URL: hiddenSrv.URL + "/api", Timeout: time.Second}, nil)
+	if got.Status != report.Skipped || !strings.Contains(got.Summary, "misc.privacylevel is 1") {
+		t.Errorf("hidden domains: got %+v", got)
+	}
+
+	// With a second Pi-hole, one log without the query proves nothing.
+	first := &fakePihole{}
+	firstSrv := httptest.NewServer(first.handler(t))
+	defer firstSrv.Close()
+	got = Run(context.Background(), Config{URL: firstSrv.URL + "/api", Timeout: time.Second, SeveralPiholes: true}, func(context.Context, string) error { return nil })
+	if got.Status != report.Warn || !strings.Contains(got.Summary, "another Pi-hole") {
+		t.Errorf("two Pi-holes: got %+v", got)
+	}
+
 	// Nothing listens on this port: the result explains what to look at.
-	got := Run(context.Background(), Config{URL: "http://127.0.0.1:1/api", Timeout: time.Second}, nil)
+	got = Run(context.Background(), Config{URL: "http://127.0.0.1:1/api", Timeout: time.Second}, nil)
 	if got.Status != report.Skipped || len(got.Details) == 0 || !strings.Contains(got.Details[0], "firewall") {
 		t.Errorf("unreachable API: got %+v", got)
 	}

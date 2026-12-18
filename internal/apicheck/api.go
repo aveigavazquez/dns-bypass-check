@@ -36,6 +36,9 @@ type Config struct {
 	Password string // app password; empty if the API has none
 	Insecure bool   // skip TLS certificate verification
 	Timeout  time.Duration
+	// SeveralPiholes says there is more than one Pi-hole: URL only shows the
+	// log of one of them.
+	SeveralPiholes bool
 }
 
 // Run performs the check. Lookup resolves a name through this machine's
@@ -71,6 +74,12 @@ func Run(ctx context.Context, cfg Config, lookup func(context.Context, string) e
 	}
 	defer c.logout()
 
+	if err := c.domainsVisible(ctx); err != nil {
+		res.Status = report.Skipped
+		res.Summary = err.Error() + "."
+		return res
+	}
+
 	name, err := uniqueName()
 	if err != nil {
 		res.Status = report.Skipped
@@ -95,11 +104,18 @@ func Run(ctx context.Context, cfg Config, lookup func(context.Context, string) e
 		}
 	}
 
+	if len(clients) == 0 && cfg.SeveralPiholes {
+		res.Status = report.Warn
+		res.Summary = "A query from this device is not in this Pi-hole's log: it went to another Pi-hole, or somewhere else."
+		res.Details = append(res.Details, "test name "+strings.TrimSuffix(name, ".")+" is not in the query log of "+cfg.URL)
+		res.Fix = "Run the tool again with -api pointing at each of the other Pi-holes. If none of them logs the query, check which DNS server this device uses (on Linux: resolvectl status or /etc/resolv.conf)."
+		return res
+	}
 	if len(clients) == 0 {
 		res.Status = report.Open
 		res.Summary = "A query from this device did not reach Pi-hole: its DNS goes somewhere else."
 		res.Details = append(res.Details, "test name "+strings.TrimSuffix(name, ".")+" is not in Pi-hole's query log")
-		res.Fix = "Check which DNS server this device uses (on Linux: resolvectl status or /etc/resolv.conf) and point it at Pi-hole, usually by fixing what DHCP hands out (check 3). If query logging is turned off in Pi-hole (dns.queryLogging), turn it on to run this check."
+		res.Fix = "Check which DNS server this device uses (on Linux: resolvectl status or /etc/resolv.conf) and point it at Pi-hole, usually by fixing what DHCP hands out (check 3)."
 		return res
 	}
 	res.Status = report.OK
@@ -177,6 +193,25 @@ func (c *client) logout() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = c.do(ctx, http.MethodDelete, "/auth", nil, nil)
+}
+
+// domainsVisible returns an error when Pi-hole hides the domains in its query
+// log, where the test names could never be found.
+func (c *client) domainsVisible(ctx context.Context) error {
+	var out struct {
+		Config struct {
+			Misc struct {
+				PrivacyLevel int `json:"privacylevel"`
+			} `json:"misc"`
+		} `json:"config"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/config/misc/privacylevel", nil, &out); err != nil {
+		return fmt.Errorf("Could not read Pi-hole's privacy level: %w", err)
+	}
+	if level := out.Config.Misc.PrivacyLevel; level > 0 {
+		return fmt.Errorf("Pi-hole hides the domains in its query log (misc.privacylevel is %d), so the test name can't be found there. It has to be 0 for this to work", level)
+	}
+	return nil
 }
 
 func (c *client) queries(ctx context.Context, domain string) ([]string, error) {
