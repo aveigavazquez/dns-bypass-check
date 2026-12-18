@@ -19,6 +19,7 @@ import (
 	"github.com/insomniacslk/dhcp/dhcpv6"
 	"github.com/insomniacslk/dhcp/iana"
 
+	"github.com/aveigavazquez/dns-bypass-check/internal/neterr"
 	"github.com/aveigavazquez/dns-bypass-check/internal/report"
 )
 
@@ -43,7 +44,7 @@ var allDHCPv6 = &net.UDPAddr{IP: net.ParseIP("ff02::1:2"), Port: dhcpv6.DefaultS
 func Inform6(ctx context.Context, ifi *net.Interface, wait time.Duration) ([]Offer, error) {
 	conn, err := net.ListenUDP("udp6", &net.UDPAddr{IP: net.IPv6unspecified, Port: dhcpv6.DefaultClientPort})
 	if err != nil {
-		if errors.Is(err, syscall.EADDRINUSE) {
+		if neterr.Is(err, syscall.EADDRINUSE) {
 			return nil, ErrPortInUse
 		}
 		return nil, err
@@ -65,7 +66,7 @@ func Inform6(ctx context.Context, ifi *net.Interface, wait time.Duration) ([]Off
 	// Right after the interface comes up its link-local address is still
 	// tentative and the kernel refuses to send from it; wait for it.
 	_, err = conn.WriteTo(msg.ToBytes(), &dst)
-	for retry := time.Now().Add(3 * time.Second); errors.Is(err, syscall.EADDRNOTAVAIL) && time.Now().Before(retry); {
+	for retry := time.Now().Add(3 * time.Second); neterr.Is(err, syscall.EADDRNOTAVAIL) && time.Now().Before(retry); {
 		time.Sleep(250 * time.Millisecond)
 		_, err = conn.WriteTo(msg.ToBytes(), &dst)
 	}
