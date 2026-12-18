@@ -22,6 +22,9 @@
   (#35).
 - Checks 1, 2 and 3 explain why a loopback (`::1`, `127.0.0.1`), unspecified
   or multicast address can't work as a DNS server (#36, #38).
+- Windows: check 0 says "not tested" for an address without a route instead
+  of "no answer", and check 2 says that a DHCPv6 client holds port 546
+  instead of printing the raw error (#70).
 - Checks skipped for missing privileges print the `setcap` command once, with
   the binary's real path; `-json` carries it in a new `notes` field, left out
   when empty (#44).

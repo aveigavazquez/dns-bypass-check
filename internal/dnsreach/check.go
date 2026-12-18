@@ -9,6 +9,7 @@ import (
 
 	"github.com/miekg/dns"
 
+	"github.com/aveigavazquez/dns-bypass-check/internal/neterr"
 	"github.com/aveigavazquez/dns-bypass-check/internal/report"
 )
 
@@ -37,12 +38,12 @@ func diagnose(r Reply) problem {
 		return refused
 	case r.Err == nil:
 		return noProblem
-	case errors.Is(r.Err, syscall.ECONNREFUSED), errors.Is(r.Err, syscall.ECONNRESET):
+	case neterr.Is(r.Err, syscall.ECONNREFUSED), neterr.Is(r.Err, syscall.ECONNRESET):
 		return closed
 	case errors.As(r.Err, &netErr) && netErr.Timeout():
 		return dropped
-	case errors.Is(r.Err, syscall.ENETUNREACH), errors.Is(r.Err, syscall.EHOSTUNREACH),
-		errors.Is(r.Err, syscall.EADDRNOTAVAIL), errors.Is(r.Err, syscall.EAFNOSUPPORT):
+	case neterr.Is(r.Err, syscall.ENETUNREACH), neterr.Is(r.Err, syscall.EHOSTUNREACH),
+		neterr.Is(r.Err, syscall.EADDRNOTAVAIL), neterr.Is(r.Err, syscall.EAFNOSUPPORT):
 		return noRoute
 	}
 	return other
