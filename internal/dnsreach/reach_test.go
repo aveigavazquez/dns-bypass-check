@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -133,5 +134,28 @@ func TestInspect(t *testing.T) {
 				t.Errorf("Pihole = %v, want server listed: %v", got.Pihole, tt.isPihole)
 			}
 		})
+	}
+}
+
+func TestAskRetriesLostPacket(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var queries atomic.Int32
+	srv := &dns.Server{PacketConn: pc, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+		if queries.Add(1) == 1 {
+			return // lost
+		}
+		m := new(dns.Msg)
+		m.SetRcode(r, dns.RcodeSuccess)
+		_ = w.WriteMsg(m)
+	})}
+	go func() { _ = srv.ActivateAndServe() }()
+	t.Cleanup(func() { _ = srv.Shutdown() })
+	port := uint16(pc.LocalAddr().(*net.UDPAddr).Port)
+
+	if got := ask(context.Background(), loopback, "", port, 200*time.Millisecond); !got[0].Answered() {
+		t.Errorf("one lost packet: got %v, want an answer", got[0].Err)
 	}
 }

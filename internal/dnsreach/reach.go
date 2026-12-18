@@ -5,6 +5,7 @@ package dnsreach
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"strconv"
@@ -50,8 +51,7 @@ func ask(ctx context.Context, addrs []netip.Addr, zone string, port uint16, time
 			}
 			msg := new(dns.Msg)
 			msg.SetQuestion(queryName, dns.TypeA)
-			c := &dns.Client{Net: "udp", Timeout: timeout}
-			resp, _, err := c.ExchangeContext(ctx, msg, net.JoinHostPort(host.String(), strconv.Itoa(int(port))))
+			resp, err := Exchange(ctx, msg, net.JoinHostPort(host.String(), strconv.Itoa(int(port))), timeout)
 			if err != nil {
 				r.Err = err
 				return
@@ -61,6 +61,18 @@ func ask(ctx context.Context, addrs []netip.Addr, zone string, port uint16, time
 	}
 	wg.Wait()
 	return out
+}
+
+// Exchange sends msg to server over UDP, and once more if no answer comes
+// within timeout: a single lost packet says nothing about the server.
+func Exchange(ctx context.Context, msg *dns.Msg, server string, timeout time.Duration) (*dns.Msg, error) {
+	c := &dns.Client{Net: "udp", Timeout: timeout}
+	resp, _, err := c.ExchangeContext(ctx, msg, server)
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		resp, _, err = c.ExchangeContext(ctx, msg, server)
+	}
+	return resp, err
 }
 
 // AnyAnswered reports whether at least one address answered.

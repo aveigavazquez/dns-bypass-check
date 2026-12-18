@@ -125,6 +125,14 @@ func TestEvaluate(t *testing.T) {
 	if got.Status != report.Skipped {
 		t.Errorf("no answer: status %s, want SKIPPED", got.Status)
 	}
+
+	got = Evaluate([]Answer{{Name: Names[0], Verdict: Failed, Detail: "timeout"}, neg(Names[1])})
+	if got.Status != report.Skipped || !strings.Contains(got.Summary, "some of the canary queries") {
+		t.Errorf("one name without an answer: got %+v", got)
+	}
+	if len(got.Details) != 1 || !strings.Contains(got.Details[0], "use-application-dns.net") {
+		t.Errorf("one name without an answer: details %q do not name only it", got.Details)
+	}
 }
 
 func TestEvaluateDoHHostnames(t *testing.T) {
