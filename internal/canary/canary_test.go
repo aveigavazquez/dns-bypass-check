@@ -1,10 +1,13 @@
 package canary
 
 import (
+	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/miekg/dns"
 
@@ -187,5 +190,55 @@ func TestEvaluateDoHHostnames(t *testing.T) {
 		if !strings.Contains(got.Fix, want) {
 			t.Errorf("fix %q does not mention %s", got.Fix, want)
 		}
+	}
+}
+
+// serve answers every query on addr with rcode and rrs.
+func serve(t *testing.T, addr string, rcode int, rrs ...dns.RR) uint16 {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", addr)
+	if err != nil {
+		t.Skipf("can't listen on %s: %v", addr, err)
+	}
+	srv := &dns.Server{PacketConn: pc, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
+		m := reply(rcode, rrs...)
+		m.SetRcode(q, rcode)
+		w.WriteMsg(m)
+	})}
+	go srv.ActivateAndServe()
+	t.Cleanup(func() { srv.Shutdown() })
+	return netip.MustParseAddrPort(pc.LocalAddr().String()).Port()
+}
+
+func TestQueryAsksEveryPihole(t *testing.T) {
+	good, bad := netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("127.0.0.2")
+	port := serve(t, "127.0.0.1:0", dns.RcodeNameError)
+	serve(t, netip.AddrPortFrom(bad, port).String(), dns.RcodeSuccess, a("17.248.1.1"))
+	names := Names[:1]
+
+	for _, servers := range [][]netip.Addr{{good, bad}, {bad, good}} {
+		got := Evaluate(query(context.Background(), servers, servers, "", port, names, time.Second))
+		if got.Status != report.Open {
+			t.Errorf("%v: status %s, want OPEN", servers, got.Status)
+		}
+		if len(got.Details) != 1 || !strings.HasPrefix(got.Details[0], "127.0.0.2: use-application-dns.net") {
+			t.Errorf("%v: details %q do not name only the wrong Pi-hole", servers, got.Details)
+		}
+	}
+}
+
+func TestMerge(t *testing.T) {
+	v4, v6, second := netip.MustParseAddr("192.168.50.2"), netip.MustParseAddr("fd00::2"), netip.MustParseAddr("192.168.50.3")
+	answer := func(v Verdict) []Answer { return []Answer{{Name: Names[0], Verdict: v, Detail: "x"}} }
+
+	// Two addresses that agree give one finding, without addresses.
+	got := merge([]netip.Addr{v4, v6}, [][]Answer{answer(Answered), answer(Answered)})
+	if len(got) != 1 || len(got[0].Servers) != 0 {
+		t.Errorf("same answers: %+v, want one without servers", got)
+	}
+
+	got = merge([]netip.Addr{v4, second, v6}, [][]Answer{answer(Answered), answer(Negative), answer(Answered)})
+	if len(got) != 2 || !slices.Equal(got[0].Servers, []netip.Addr{v4, v6}) || !slices.Equal(got[1].Servers, []netip.Addr{second}) {
+		t.Errorf("different answers: %+v, want v4 and v6 together and the second Pi-hole apart", got)
 	}
 }

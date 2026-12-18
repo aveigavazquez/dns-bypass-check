@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/miekg/dns"
@@ -79,24 +80,40 @@ type Answer struct {
 	Name    Name
 	Verdict Verdict
 	Detail  string
+	// Servers are the addresses that answered this way, when others of
+	// Pi-hole's addresses answered differently; empty when all agree.
+	Servers []netip.Addr
 }
 
-// Query asks Pi-hole for every canary. pihole holds every address Pi-hole
-// is known to answer on: the queries go to the first IPv4 one (or the
-// first address), and the whole list is what an IP-mode blocking answer
-// is recognised against.
-func Query(ctx context.Context, pihole []netip.Addr, names []Name, timeout time.Duration) []Answer {
+// Query asks every one of servers for every canary: with several Pi-holes,
+// devices use any of them, so one that answers wrongly is enough. pihole
+// holds every address of Pi-hole, answering or not, which is what an IP-mode
+// blocking answer is recognised against. zone is the interface used for
+// link-local addresses.
+func Query(ctx context.Context, servers, pihole []netip.Addr, zone string, names []Name, timeout time.Duration) []Answer {
+	return query(ctx, servers, pihole, zone, 53, names, timeout)
+}
+
+func query(ctx context.Context, servers, pihole []netip.Addr, zone string, port uint16, names []Name, timeout time.Duration) []Answer {
+	perServer := make([][]Answer, len(servers))
+	var wg sync.WaitGroup
+	for i, s := range servers {
+		wg.Add(1)
+		go func(i int, s netip.Addr) {
+			defer wg.Done()
+			if s.Is6() && s.IsLinkLocalUnicast() && zone != "" {
+				s = s.WithZone(zone)
+			}
+			perServer[i] = queryOne(ctx, netip.AddrPortFrom(s, port).String(), pihole, names, timeout)
+		}(i, s)
+	}
+	wg.Wait()
+	return merge(servers, perServer)
+}
+
+func queryOne(ctx context.Context, server string, pihole []netip.Addr, names []Name, timeout time.Duration) []Answer {
 	out := make([]Answer, len(names))
 	c := &dns.Client{Net: "udp", Timeout: timeout}
-	server := ""
-	for _, addr := range pihole {
-		if server == "" || addr.Is4() {
-			server = net.JoinHostPort(addr.String(), "53")
-		}
-		if addr.Is4() {
-			break
-		}
-	}
 	for i, n := range names {
 		out[i].Name = n
 		msg := new(dns.Msg)
@@ -108,6 +125,35 @@ func Query(ctx context.Context, pihole []netip.Addr, names []Name, timeout time.
 			continue
 		}
 		out[i].Verdict, out[i].Detail = judge(resp, pihole)
+	}
+	return out
+}
+
+// merge joins the answers of every server, given in the same order of names.
+// Servers with the same verdict for a name share one Answer, since several
+// addresses may belong to the same Pi-hole.
+func merge(servers []netip.Addr, perServer [][]Answer) []Answer {
+	var out []Answer
+	if len(perServer) == 0 {
+		return out
+	}
+	for n := range perServer[0] {
+		first := len(out)
+	next:
+		for i, answers := range perServer {
+			a := answers[n]
+			for k := first; k < len(out); k++ {
+				if out[k].Verdict == a.Verdict {
+					out[k].Servers = append(out[k].Servers, servers[i])
+					continue next
+				}
+			}
+			a.Servers = []netip.Addr{servers[i]}
+			out = append(out, a)
+		}
+		if len(out) == first+1 {
+			out[first].Servers = nil
+		}
 	}
 	return out
 }
@@ -203,7 +249,7 @@ func Evaluate(answers []Answer) report.Result {
 			default:
 				continue
 			}
-			res.Details = append(res.Details, line)
+			res.Details = append(res.Details, on(a.Servers)+line)
 			continue
 		}
 		switch a.Verdict {
@@ -221,7 +267,7 @@ func Evaluate(answers []Answer) report.Result {
 			failed++
 			line = fmt.Sprintf("%s: Pi-hole did not answer (%s)", trimDot(a.Name.Domain), a.Detail)
 		}
-		res.Details = append(res.Details, line)
+		res.Details = append(res.Details, on(a.Servers)+line)
 		// Only the names Pi-hole answered wrongly need their setting turned on.
 		if (a.Verdict == Answered || a.Verdict == Sinkholed) && !options[a.Name.Option] {
 			options[a.Name.Option] = true
@@ -280,6 +326,18 @@ func settingsFix(optionList []string, options map[string]bool) string {
 		fix += " On Pi-hole v5: " + strings.Join(v5, "; ") + "; or better, update to v6."
 	}
 	return fix + " Other DNS filters need these names answered with NXDOMAIN, not blocked to 0.0.0.0."
+}
+
+// on starts a detail line with the addresses it is about, if not all.
+func on(servers []netip.Addr) string {
+	if len(servers) == 0 {
+		return ""
+	}
+	list := make([]string, len(servers))
+	for i, s := range servers {
+		list[i] = s.String()
+	}
+	return strings.Join(list, ", ") + ": "
 }
 
 func trimDot(s string) string {

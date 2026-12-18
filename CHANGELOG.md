@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Check 6 asks every Pi-hole address that answers, not only the first one:
+  with two Pi-holes it said OK when the second one answered the canary names
+  normally. When they differ, each finding starts with the address (#64).
 - Check 6 also asks Pi-hole for the hostnames of well-known public DNS
   over HTTPS resolvers (`dns.google`, `cloudflare-dns.com`, `dns.quad9.net`
   and a few more). One that resolves is a warning, not OPEN: it only shows
