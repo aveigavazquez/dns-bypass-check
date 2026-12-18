@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.3.0 (2026-12-18)
 
+- **Breaking:** `-json` now prints an object with `version`, `interface`,
+  `pihole` and `results` instead of a bare array of results. Scripts that read
+  the array need `.results` now, e.g. `jq '.results[]'` instead of `jq '.[]'`
+  (#35).
 - Check 6 asks every Pi-hole address that answers, not only the first one:
   with two Pi-holes it said OK when the second one answered the canary names
   normally. When they differ, each finding starts with the address (#64).
@@ -21,11 +25,6 @@
   server: some Android phones then add a DNS server of their own. Hand out
   Pi-hole twice (`dhcp.multiDNS`, or both DNS fields on the router) or a
   second Pi-hole instead (#40).
-
-- **Breaking:** `-json` now prints an object with `version`, `interface`,
-  `pihole` and `results` instead of a bare array of results. Scripts that read
-  the array need `.results` now, e.g. `jq '.results[]'` instead of `jq '.[]'`
-  (#35).
 - Checks 1, 2 and 3 explain why a loopback (`::1`, `127.0.0.1`), unspecified
   or multicast address can't work as a DNS server (#36, #38).
 - The default interface is also found on hosts with only IPv6 (#8).
@@ -39,8 +38,9 @@
   (no privileges, a DHCPv6 client holding port 546, Windows, macOS), they
   read the DNS servers this computer already got. A foreign server there is
   OPEN (WARN when it comes from `/etc/resolv.conf`, or from systemd-resolved
-  without NetworkManager, which may hold VPN or hand-set servers, #66); nothing found stays SKIPPED. Each result in `-json` has
-  a new `source` field, `probe` or `system` (#32).
+  without NetworkManager, which may hold VPN or hand-set servers, #66);
+  nothing found stays SKIPPED. Each result in `-json` has a new `source`
+  field, `probe` or `system` (#32).
 - Checks 4 and 5 are SKIPPED, not OK, when this machine has no route to any
   public resolver (#65). Check 5 is also SKIPPED when the system has no CA
   certificates: it took the failed verification for a blocked port (#63).
@@ -61,3 +61,4 @@
 - Check 7 warns instead of saying OPEN when `-pihole` has more than one IPv4
   address and the test query isn't in the log of the Pi-hole given with
   `-api`: it may have gone to the other one (#67).
+- Releases are built with the latest stable Go, with its security fixes (#62).
