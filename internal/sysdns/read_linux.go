@@ -17,8 +17,10 @@ func Read(ctx context.Context, iface string) (Config, error) {
 		if addrs := ParseResolvectl(out, iface); len(addrs) > 0 {
 			// On desktops NetworkManager feeds systemd-resolved, and only it
 			// knows which servers were set by hand.
+			// Without it (netplan, systemd-networkd) nothing tells them
+			// apart from the network's.
 			cfg := Config{Servers: addrs, Source: "systemd-resolved"}
-			nmManual(ctx, iface, &cfg)
+			cfg.Unsure = !nmManual(ctx, iface, &cfg)
 			return cfg, nil
 		}
 	}
@@ -30,17 +32,18 @@ func Read(ctx context.Context, iface string) (Config, error) {
 		}
 	}
 	if b, err := os.ReadFile("/etc/resolv.conf"); err == nil {
-		return Config{Servers: ParseResolvConf(string(b)), Source: "/etc/resolv.conf", Global: true}, nil
+		return Config{Servers: ParseResolvConf(string(b)), Source: "/etc/resolv.conf", Unsure: true}, nil
 	}
 	return Config{}, ErrNotFound
 }
 
 // nmManual adds what NetworkManager says was set by hand on the interface's
-// connection: extra DNS servers, and whether it ignores the network's.
-func nmManual(ctx context.Context, iface string, cfg *Config) {
+// connection: extra DNS servers, and whether it ignores the network's. It
+// reports whether NetworkManager manages the interface at all.
+func nmManual(ctx context.Context, iface string, cfg *Config) bool {
 	conn, err := run(ctx, "nmcli", "-t", "-g", "GENERAL.CONNECTION", "device", "show", iface)
 	if conn = strings.TrimSpace(conn); err != nil || conn == "" {
-		return
+		return false
 	}
 	get := func(field string) string {
 		out, _ := run(ctx, "nmcli", "-t", "-g", field, "connection", "show", conn)
@@ -49,6 +52,7 @@ func nmManual(ctx context.Context, iface string, cfg *Config) {
 	cfg.Ignores4 = get("ipv4.ignore-auto-dns") == "yes"
 	cfg.Ignores6 = get("ipv6.ignore-auto-dns") == "yes"
 	cfg.Manual = append(ParseList(get("ipv4.dns")), ParseList(get("ipv6.dns"))...)
+	return true
 }
 
 func run(ctx context.Context, name string, args ...string) (string, error) {

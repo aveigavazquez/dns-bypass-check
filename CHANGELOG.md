@@ -31,8 +31,8 @@
 - Checks 1, 2 and 3 work without root: when they can't probe the network
   (no privileges, a DHCPv6 client holding port 546, Windows, macOS), they
   read the DNS servers this computer already got. A foreign server there is
-  OPEN (WARN when it comes from `/etc/resolv.conf`, which may hold VPN or
-  hand-set servers); nothing found stays SKIPPED. Each result in `-json` has
+  OPEN (WARN when it comes from `/etc/resolv.conf`, or from systemd-resolved
+  without NetworkManager, which may hold VPN or hand-set servers, #66); nothing found stays SKIPPED. Each result in `-json` has
   a new `source` field, `probe` or `system` (#32).
 - Checks 4 and 5 are SKIPPED, not OK, when this machine has no route to any
   public resolver (#65). Check 5 is also SKIPPED when the system has no CA

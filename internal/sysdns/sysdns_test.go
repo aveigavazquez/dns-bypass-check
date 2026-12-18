@@ -145,7 +145,7 @@ func TestEvaluate(t *testing.T) {
 		{"set by hand", false, Config{Servers: addrs("8.8.8.8"), Ignores4: true, Source: "NetworkManager"}, nil, report.Skipped, "", "set by hand", ""},
 		{"manual extra server", false, Config{Servers: addrs("192.168.1.2", "8.8.8.8"), Manual: addrs("8.8.8.8"), Source: "NetworkManager"}, nil, report.Skipped, "", "only Pi-hole", ""},
 		{"already shown by another check", true, Config{Servers: addrs("fd00::99"), Source: "Windows adapter settings"}.Without(addrs("fd00::99"), "check 2"), nil, report.Skipped, "", "(fd00::99) are covered by check 2", ""},
-		{"global list", false, Config{Servers: addrs("8.8.8.8"), Source: "/etc/resolv.conf", Global: true}, nil, report.Warn, report.SourceSystem, "set by hand or by a VPN", "because the network probe couldn't run: Needs raw network access, see the note below"},
+		{"global list", false, Config{Servers: addrs("8.8.8.8"), Source: "/etc/resolv.conf", Unsure: true}, nil, report.Warn, report.SourceSystem, "set by hand or by a VPN", "because the network probe couldn't run: Needs raw network access, see the note below"},
 	} {
 		got := Evaluate(base, tt.v6, tt.cfg, tt.err, pihole, forwards, "the fix")
 		if got.Status != tt.status || got.Source != tt.source {
