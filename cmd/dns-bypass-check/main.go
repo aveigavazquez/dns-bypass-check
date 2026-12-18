@@ -450,6 +450,10 @@ func pickInterface(name string) (*net.Interface, error) {
 	}
 	c, err := net.Dial("udp4", "192.0.2.1:53")
 	if err != nil {
+		// An IPv6-only host.
+		c, err = net.Dial("udp6", "[2001:db8::1]:53")
+	}
+	if err != nil {
 		return nil, fmt.Errorf("no default route found, pass -iface: %w", err)
 	}
 	local := c.LocalAddr().(*net.UDPAddr).IP
