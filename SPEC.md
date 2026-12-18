@@ -1,6 +1,6 @@
-# dns-bypass-check — v0.1 specification
+# dns-bypass-check — specification
 
-Working name. A command-line tool that runs on a machine on the local network
+A command-line tool that runs on a machine on the local network
 (usually the one running Pi-hole) and answers one question: **can the devices
 on this network resolve names without going through Pi-hole?** For each way
 around it, the tool explains how to close it.
@@ -8,54 +8,61 @@ around it, the tool explains how to close it.
 ## Principles
 
 - **Read-only.** It never changes the network, the router or Pi-hole.
-- **A single binary with no dependencies** for linux/amd64, arm64 and armv7
-  (Raspberry Pi).
+- **A single binary with no dependencies** for Linux (amd64, arm64, and
+  armv6, which also runs on armv7), macOS and Windows.
 - **Harmless to the network.** A handful of packets; no port sweeps and no
   device scanning.
 - **Every finding comes with its fix**, explained for someone who is not a
   network engineer.
-- Human-readable output by default and `--json` for automation. Non-zero exit
+- Human-readable output by default and `-json` for automation. Non-zero exit
   code when any way around Pi-hole is open.
 
 ## Input
 
-- `--pihole <ip>[,<ip6>...]`: Pi-hole's addresses. Defaults to the addresses of
+- `-pihole <ip>[,<ip6>...]`: Pi-hole's addresses. Defaults to the addresses of
   the checked interface on this machine.
-- `--api <url>` (optional): enables check 7. The app password comes from the
-  `DNS_BYPASS_CHECK_PASSWORD` environment variable or `--api-password-file`,
+- `-api <url>` (optional): enables check 7, and with `-silent <time>` check 8. The app password comes from the
+  `DNS_BYPASS_CHECK_PASSWORD` environment variable or `-api-password-file`,
   never from a flag, because command lines are visible to every local user.
-- `--iface <name>`: interface to run the IPv6 and DHCP checks on. Defaults to
+- `-iface <name>`: interface to run the IPv6 and DHCP checks on. Defaults to
   the one carrying the default route.
 
-## v0.1 checks
+## Checks
 
 | # | Check | How | Fails when | Privileges |
 |---|---|---|---|---|
 | 0 | Pi-hole answers DNS | Asks `pi.hole` on each of Pi-hole's addresses | An address gives no answer or REFUSED: devices given it fall back to their other DNS server | No |
 | 1 | DNS advertised over IPv6 (RA/RDNSS) | Sends a Router Solicitation and collects Router Advertisements for a few seconds; reads the RDNSS option and the M/O flags | Any RDNSS server is not a Pi-hole address | CAP_NET_RAW |
-| 2 | DNS over DHCPv6 | If an RA carries M or O: Information-Request and option 23 | Any DNS server is not Pi-hole | CAP_NET_RAW |
+| 2 | DNS over DHCPv6 | Multicasts an Information-Request and reads option 23 from every Reply | Any DNS server is not Pi-hole and an RA carries M or O, the flags that make clients ask (a warning without them) | CAP_NET_BIND_SERVICE (port 546) |
 | 3 | DNS over DHCPv4 | DHCPDISCOVER without requesting an address; reads option 6 from every OFFER (also spots a second DHCP server) | Any DNS server is not Pi-hole | CAP_NET_RAW |
 | 4 | Outbound plain DNS (port 53) | Queries a test name at Cloudflare, Google and Quad9 (IPv4 and IPv6), and at the resolvers some devices hardcode instead (114DNS, AliDNS, OpenDNS, Level 3 4.2.2.1/4.2.2.2), over UDP and TCP | Any of them answers: a device with hardcoded DNS bypasses Pi-hole | No |
-| 5 | Encrypted DNS over TLS (port 853) | TLS handshake on port 853 with every resolver of check 4 that offers DNS over TLS, validating its certificate | The handshake completes | No |
+| 5 | Encrypted DNS over TLS (port 853) | TLS handshake on port 853 with every resolver of check 4 that offers DNS over TLS (Cloudflare, Google and Quad9 over IPv4 and IPv6, AliDNS and OpenDNS over IPv4), validating its certificate | The handshake completes | No |
 | 6 | DNS over HTTPS and canary domains | Asks Pi-hole for `use-application-dns.net` (Firefox's canary), `mask.icloud.com` and `mask-h2.icloud.com` (iCloud Private Relay) | Pi-hole resolves them normally: Firefox and Apple devices may switch to their own DNS | No |
 | 7 | Pi-hole sees the queries (optional) | Sends a unique name through Pi-hole and checks with the v6 API that it shows up in the query log | It doesn't show up | No |
+| 8 | Devices that stopped asking Pi-hole (optional) | Reads the v6 API's network table | Never: a device seen in the last hour without a query for the `-silent` time is a warning | No |
 
 Each check ends as `OK`, `OPEN` (a way around Pi-hole), `WARN` or `SKIPPED`
 (missing privileges or not applicable, for example a network without IPv6).
 
-## Out of scope for v0.1
+Without the privileges, checks 1 to 3 read the DNS servers this computer
+already got: a foreign one is OPEN (a warning when its origin isn't known),
+and finding none stays SKIPPED.
 
-- Checking device by device (the tool looks at the network, not at each client).
+## Out of scope
+
+- Finding out which device uses a way around Pi-hole from captured traffic.
+  `-watch` and check 8 give hints from Pi-hole's side.
 - Blocking or redirecting anything; at most, explaining how to.
-- AdGuard Home and other filters (possible v0.2: checks 1–6 don't depend on
-  Pi-hole).
-- Windows and macOS.
+- Other filters such as AdGuard Home: some checks work with them, but several
+  recognise Pi-hole by its `pi.hole` name.
+- DNS over HTTPS on port 443, which can't be told apart from other HTTPS
+  traffic, and DNS over QUIC.
 - Configuring routers automatically.
 
 ## Example output
 
 ```
-dns-bypass-check 0.1.0 - interface eth0 - Pi-hole: 192.168.1.145, fd00::145
+dns-bypass-check 0.3.0 - interface eth0 - Pi-hole: 192.168.1.53, fd00::53
 
 [OPEN]    1  DNS advertised over IPv6 (Router Advertisements)
             Devices that use IPv6 (every Android phone, most others) get a DNS server that is not Pi-hole.
@@ -63,7 +70,7 @@ dns-bypass-check 0.1.0 - interface eth0 - Pi-hole: 192.168.1.145, fd00::145
             Fix: In the router's IPv6 / LAN settings, stop announcing a DNS server ...
 
 [OK]      3  DNS over DHCPv4
-            Every DHCP server hands out 192.168.1.145.
+            Every DHCPv4 server hands out only Pi-hole.
 
 [OPEN]    4  Outbound plain DNS (port 53)
             ...
@@ -124,7 +131,12 @@ and apps that use the resolver's address directly are unaffected either
 way.
 
 Check 7 resolves a random name under `.test` through the system resolver and
-looks for it in Pi-hole's query log.
+looks for it in Pi-hole's query log. It is SKIPPED when `misc.privacylevel`
+hides the domains there, and a warning instead of OPEN when there is more than
+one Pi-hole, since the log of one says nothing about the others.
+
+Check 8 only knows devices that have asked Pi-hole at least once: FTL doesn't
+add the others to its network table.
 
 Check 4 asks each public resolver for `pi.hole`, a name only Pi-hole answers
 with an address: an answer with one of Pi-hole's addresses means the network
