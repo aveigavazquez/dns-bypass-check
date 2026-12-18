@@ -85,6 +85,11 @@ func TestEvaluatePlain(t *testing.T) {
 			want:        report.OK,
 			wantDetails: []string{"no route to: 2001:4860:4860::8888"},
 		},
+		{
+			name:   "no route to any resolver",
+			probes: probes(gg4, "UDP", NoRoute, gg4, "TCP", NoRoute, gg6, "UDP", NoRoute),
+			want:   report.Skipped,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -152,6 +157,16 @@ func TestEvaluateTLS(t *testing.T) {
 
 	got = EvaluateTLS(probes(cf4, "TLS", Blocked, gg6, "TLS", NoRoute), false)
 	check(t, got, report.OK, []string{"no route to: 2001:4860:4860::8888"}, nil)
+
+	got = EvaluateTLS(probes(cf4, "TLS", NoRoute, gg6, "TLS", NoRoute), false)
+	check(t, got, report.Skipped, nil, nil)
+
+	// Without CA certificates nothing can be verified: not a block.
+	got = EvaluateTLS(probes(cf4, "TLS", Unverified, gg4, "TLS", Blocked), false)
+	check(t, got, report.Skipped, nil, nil)
+	if !strings.Contains(got.Summary, "CA certificates") {
+		t.Errorf("summary %q does not say why", got.Summary)
+	}
 }
 
 func check(t *testing.T, got report.Result, want report.Status, wantDetails, noDetails []string) {

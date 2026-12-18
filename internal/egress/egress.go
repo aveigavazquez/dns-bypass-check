@@ -6,11 +6,13 @@ package egress
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -60,6 +62,9 @@ const (
 	Intercepted
 	// NoRoute: this machine has no route to the address (typically no IPv6).
 	NoRoute
+	// Unverified: the resolver's certificate can't be checked because this
+	// machine has no CA certificates. Other devices do have them.
+	Unverified
 )
 
 // Probe is the result of one resolver/transport pair.
@@ -146,6 +151,10 @@ func ProbeTLS(ctx context.Context, resolvers []Resolver, timeout time.Duration) 
 			// A failed handshake (wrong certificate, reset) blocks DoT just
 			// as well as a dropped connection.
 			p.Outcome = classify(err)
+			var certErr *tls.CertificateVerificationError
+			if errors.As(err, &certErr) && noSystemRoots() {
+				p.Outcome = Unverified
+			}
 			return
 		}
 		conn.Close()
@@ -194,6 +203,23 @@ func classify(err error) Outcome {
 	return Blocked
 }
 
+// noSystemRoots reports whether this machine has no CA certificates at all,
+// as in a minimal container.
+func noSystemRoots() bool {
+	pool, err := x509.SystemCertPool()
+	return err != nil || pool.Equal(x509.NewCertPool())
+}
+
+// noneTested reports whether no resolver could be probed for lack of a route.
+func noneTested(probes []Probe) bool {
+	for _, p := range probes {
+		if p.Outcome != NoRoute {
+			return false
+		}
+	}
+	return true
+}
+
 // hostNote is added when the tool runs on the Pi-hole host: that host must
 // usually be allowed to reach upstream resolvers, so a firewall that blocks
 // everyone else would still look open from here.
@@ -216,6 +242,10 @@ func EvaluatePlain(probes []Probe, onPiholeHost bool) report.Result {
 		res.Status = report.OK
 		res.Summary = "Queries to public resolvers are redirected to Pi-hole."
 		res.Details = intercepted
+	case noneTested(probes):
+		res.Status = report.Skipped
+		res.Summary = "This machine has no route to any public resolver, so nothing could be tested."
+		return res
 	default:
 		res.Status = report.OK
 		res.Summary = "Public DNS resolvers can't be reached on port 53."
@@ -230,7 +260,9 @@ func EvaluatePlain(probes []Probe, onPiholeHost bool) report.Result {
 func EvaluateTLS(probes []Probe, onPiholeHost bool) report.Result {
 	res := report.Result{ID: 5, Name: "DNS over TLS (port 853)"}
 	open, _, noRoute := summarize(probes)
-	if len(open) > 0 {
+	unverified := slices.ContainsFunc(probes, func(p Probe) bool { return p.Outcome == Unverified })
+	switch {
+	case len(open) > 0:
 		res.Status = report.Open
 		res.Summary = "Devices can send encrypted DNS over TLS to public resolvers, which Pi-hole can neither see nor filter (Android's Private DNS uses this)."
 		res.Details = open
@@ -238,7 +270,14 @@ func EvaluateTLS(probes []Probe, onPiholeHost bool) report.Result {
 			res.Details = append(res.Details, hostNote)
 		}
 		res.Fix = "Block outgoing TCP port 853 on the router or firewall. Android phones with Private DNS set to \"Automatic\" then fall back to Pi-hole; phones set to a specific provider hostname will lose DNS until it is switched back to \"Automatic\" or \"Off\"."
-	} else {
+	case noneTested(probes):
+		res.Status = report.Skipped
+		res.Summary = "This machine has no route to any public resolver, so nothing could be tested."
+		return res
+	case unverified:
+		res.Status = report.Skipped
+		res.Summary = "Something answers on port 853, but this machine has no CA certificates to check that it's the public resolvers. Install them (the ca-certificates package on most Linux systems) and run the tool again."
+	default:
 		res.Status = report.OK
 		res.Summary = "Public resolvers can't be reached over DNS over TLS."
 	}
