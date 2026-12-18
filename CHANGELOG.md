@@ -43,6 +43,8 @@
 - Checks 4 and 5 are SKIPPED, not OK, when this machine has no route to any
   public resolver (#65). Check 5 is also SKIPPED when the system has no CA
   certificates: it took the failed verification for a blocked port (#63).
+- Check 4 no longer takes a REFUSED answer for a reachable resolver: a device
+  can't resolve through it. It's listed in the details (#53).
 - Check 1 no longer says OK when IPv6 is off on the checked interface: it
   heard nothing because the kernel drops every IPv6 packet there. It is now
   SKIPPED and says why. It also stopped falling back to only listening,
