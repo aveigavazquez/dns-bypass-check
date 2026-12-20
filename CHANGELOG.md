@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Check 4 recognises a redirect to filters other than Pi-hole. When the
+  filter doesn't answer `pi.hole` with its own address (AdGuard Home, for
+  one), it is asked for a few commonly blocked ad domains, and a public
+  resolver that returns the filter's exact block answer for one of them counts
+  as redirected. Before, such a redirect was reported as OPEN (#58).
+
 ## v0.4.0 (2026-12-18)
 
 - `-silent 6h` adds check 8: devices that are on the network but haven't sent

@@ -134,33 +134,159 @@ func TestProbeTLSSkipsResolversWithoutDoT(t *testing.T) {
 }
 
 func TestPlainOutcome(t *testing.T) {
-	isPihole := map[netip.Addr]bool{netip.MustParseAddr("192.168.1.53"): true}
-	answer := func(rcode int, ips ...string) *dns.Msg {
-		m := new(dns.Msg)
-		m.Rcode = rcode
-		for _, ip := range ips {
-			m.Answer = append(m.Answer, &dns.A{Hdr: dns.RR_Header{Name: probeName, Rrtype: dns.TypeA, Class: dns.ClassINET}, A: net.ParseIP(ip)})
-		}
-		return m
-	}
+	byAddr := addrMarker(map[netip.Addr]bool{netip.MustParseAddr("192.168.1.53"): true})
+	sinkhole := matchMarker("doubleclick.net.", reply(dns.RcodeSuccess, "0.0.0.0"))
+	nxdomain := matchMarker("doubleclick.net.", reply(dns.RcodeNameError))
+	nodata := matchMarker("doubleclick.net.", reply(dns.RcodeSuccess))
 	tests := []struct {
 		name string
+		m    marker
 		resp *dns.Msg
 		want Outcome
 	}{
-		{"public resolver: NXDOMAIN", answer(dns.RcodeNameError), Reachable},
-		{"redirected to Pi-hole", answer(dns.RcodeSuccess, "192.168.1.53"), Intercepted},
-		{"ISP rewrites NXDOMAIN to its search page", answer(dns.RcodeSuccess, "92.242.132.24"), Reachable},
-		{"NOERROR without records", answer(dns.RcodeSuccess), Reachable},
-		{"REFUSED", answer(dns.RcodeRefused), Refused},
+		{"pi.hole: public resolver NXDOMAIN", byAddr, reply(dns.RcodeNameError), Reachable},
+		{"pi.hole: redirected to Pi-hole", byAddr, reply(dns.RcodeSuccess, "192.168.1.53"), Intercepted},
+		{"pi.hole: ISP rewrites NXDOMAIN to its search page", byAddr, reply(dns.RcodeSuccess, "92.242.132.24"), Reachable},
+		{"pi.hole: NOERROR without records", byAddr, reply(dns.RcodeSuccess), Reachable},
+		{"pi.hole: REFUSED", byAddr, reply(dns.RcodeRefused), Refused},
+		{"blocked name: public resolver resolves it", sinkhole, reply(dns.RcodeSuccess, "203.0.113.10"), Reachable},
+		{"blocked name: redirected, same 0.0.0.0", sinkhole, reply(dns.RcodeSuccess, "0.0.0.0"), Intercepted},
+		{"blocked name: NXDOMAIN when the filter answers 0.0.0.0", sinkhole, reply(dns.RcodeNameError), Reachable},
+		{"blocked name: 0.0.0.0 mixed with a real address", sinkhole, reply(dns.RcodeSuccess, "0.0.0.0", "203.0.113.10"), Reachable},
+		{"blocked name: redirected, same NXDOMAIN", nxdomain, reply(dns.RcodeNameError), Intercepted},
+		{"blocked name: 0.0.0.0 when the filter answers NXDOMAIN", nxdomain, reply(dns.RcodeSuccess, "0.0.0.0"), Reachable},
+		{"blocked name: redirected, same empty answer", nodata, reply(dns.RcodeSuccess), Intercepted},
+		{"blocked name: REFUSED", sinkhole, reply(dns.RcodeRefused), Refused},
+		{"blocked name: SERVFAIL", sinkhole, reply(dns.RcodeServerFailure), Reachable},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := plainOutcome(tt.resp, isPihole); got != tt.want {
+			if got := plainOutcome(tt.resp, tt.m); got != tt.want {
 				t.Errorf("plainOutcome = %d, want %d", got, tt.want)
 			}
 		})
 	}
+}
+
+func TestFingerprintIgnoresOrderAndTTL(t *testing.T) {
+	a := reply(dns.RcodeSuccess, "0.0.0.0", "::")
+	b := reply(dns.RcodeSuccess, "::", "0.0.0.0")
+	for _, rr := range b.Answer {
+		rr.Header().Ttl = 300
+	}
+	if fingerprint(a) != fingerprint(b) {
+		t.Errorf("fingerprint(%v) != fingerprint(%v)", a.Answer, b.Answer)
+	}
+}
+
+func TestIsBlockAnswer(t *testing.T) {
+	tests := []struct {
+		name string
+		resp *dns.Msg
+		want bool
+	}{
+		{"0.0.0.0", reply(dns.RcodeSuccess, "0.0.0.0"), true},
+		{"::", reply(dns.RcodeSuccess, "::"), true},
+		{"NXDOMAIN", reply(dns.RcodeNameError), true},
+		{"empty answer", reply(dns.RcodeSuccess), true},
+		{"real address", reply(dns.RcodeSuccess, "203.0.113.10"), false},
+		{"0.0.0.0 mixed with a real address", reply(dns.RcodeSuccess, "0.0.0.0", "203.0.113.10"), false},
+		{"block page address", reply(dns.RcodeSuccess, "192.168.1.53"), false},
+		{"SERVFAIL", reply(dns.RcodeServerFailure), false},
+		{"REFUSED", reply(dns.RcodeRefused), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isBlockAnswer(tt.resp); got != tt.want {
+				t.Errorf("isBlockAnswer = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestChooseMarker(t *testing.T) {
+	tests := []struct {
+		name     string
+		answers  map[string]*dns.Msg // the filter's answers; anything else resolves
+		wantName string
+	}{
+		{"Pi-hole answers pi.hole with its address", map[string]*dns.Msg{probeName: reply(dns.RcodeSuccess, "127.0.0.1")}, probeName},
+		{"AdGuard-style filter blocks doubleclick.net", map[string]*dns.Msg{"doubleclick.net.": reply(dns.RcodeSuccess, "0.0.0.0")}, "doubleclick.net."},
+		{"filter blocks only a fallback name", map[string]*dns.Msg{"googlesyndication.com.": reply(dns.RcodeNameError)}, "googlesyndication.com."},
+		{"filter blocks none of them", map[string]*dns.Msg{}, probeName},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			port := fakeFilter(t, func(name string) *dns.Msg {
+				if m, ok := tt.answers[name]; ok {
+					return m
+				}
+				if name == probeName {
+					return reply(dns.RcodeNameError)
+				}
+				return reply(dns.RcodeSuccess, "203.0.113.10")
+			})
+			defer func(p uint16) { filterPort = p }(filterPort)
+			filterPort = port
+			m := chooseMarker(context.Background(), []netip.Addr{netip.MustParseAddr("127.0.0.1")}, time.Second)
+			if m.name != tt.wantName {
+				t.Errorf("chose %s, want %s", m.name, tt.wantName)
+			}
+		})
+	}
+}
+
+func TestChooseMarkerUnreachableFilter(t *testing.T) {
+	defer func(p uint16) { filterPort = p }(filterPort)
+	filterPort = 9 // discard: nothing answers DNS there
+	m := chooseMarker(context.Background(), []netip.Addr{netip.MustParseAddr("127.0.0.1")}, 200*time.Millisecond)
+	if m.name != probeName {
+		t.Errorf("chose %s, want %s", m.name, probeName)
+	}
+}
+
+// fakeFilter serves answer() over UDP on 127.0.0.1 and returns its port.
+func fakeFilter(t *testing.T, answer func(name string) *dns.Msg) uint16 {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	srv := &dns.Server{
+		PacketConn:        pc,
+		NotifyStartedFunc: func() { close(started) },
+		Handler: dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+			resp := answer(r.Question[0].Name).Copy()
+			resp.SetRcode(r, resp.Rcode)
+			for _, rr := range resp.Answer {
+				rr.Header().Name = r.Question[0].Name
+			}
+			_ = w.WriteMsg(resp)
+		}),
+	}
+	go func() { _ = srv.ActivateAndServe() }()
+	<-started
+	t.Cleanup(func() { _ = srv.Shutdown() })
+	return uint16(pc.LocalAddr().(*net.UDPAddr).Port)
+}
+
+// reply builds an answer with the given response code and A or AAAA records.
+func reply(rcode int, ips ...string) *dns.Msg {
+	m := new(dns.Msg)
+	m.Rcode = rcode
+	for _, s := range ips {
+		ip := net.ParseIP(s)
+		hdr := dns.RR_Header{Name: probeName, Class: dns.ClassINET, Ttl: 10}
+		if ip.To4() != nil {
+			hdr.Rrtype = dns.TypeA
+			m.Answer = append(m.Answer, &dns.A{Hdr: hdr, A: ip})
+		} else {
+			hdr.Rrtype = dns.TypeAAAA
+			m.Answer = append(m.Answer, &dns.AAAA{Hdr: hdr, AAAA: ip})
+		}
+	}
+	return m
 }
 
 func TestEvaluateTLS(t *testing.T) {
