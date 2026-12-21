@@ -82,20 +82,85 @@ type Probe struct {
 // addresses means the query was redirected to Pi-hole.
 const probeName = "pi.hole."
 
-// ProbePlain queries every resolver over UDP and TCP port 53, in parallel.
-// pihole holds Pi-hole's addresses, to recognise a redirected query.
-func ProbePlain(ctx context.Context, resolvers []Resolver, pihole []netip.Addr, timeout time.Duration) []Probe {
+// blockedNames are ad domains that public resolvers resolve to real addresses
+// and that common blocklists block. A filter that doesn't know pi.hole (AdGuard
+// Home, for one) usually blocks one of them, and getting its exact block answer
+// back from a public resolver's address shows the query was redirected.
+var blockedNames = []string{"doubleclick.net.", "googleadservices.com.", "googlesyndication.com."}
+
+// filterPort is the port the filter is asked on. Tests point it elsewhere.
+var filterPort uint16 = 53
+
+// marker is the query sent to public resolvers, and the test that recognises
+// an answer as the filter's.
+type marker struct {
+	name       string
+	fromFilter func(*dns.Msg) bool
+}
+
+// addrMarker recognises Pi-hole: an answer to pi.hole with one of its addresses.
+func addrMarker(isPihole map[netip.Addr]bool) marker {
+	return marker{probeName, func(m *dns.Msg) bool { return hasAddr(m, isPihole) }}
+}
+
+// matchMarker recognises the filter's own answer for name: same response code
+// and same addresses, ignoring order and TTLs.
+func matchMarker(name string, filterAnswer *dns.Msg) marker {
+	want := fingerprint(filterAnswer)
+	return marker{name, func(m *dns.Msg) bool { return fingerprint(m) == want }}
+}
+
+// chooseMarker asks the filter which query to use. pi.hole comes first, so
+// nothing changes for Pi-hole. A filter that doesn't answer pi.hole with its
+// own address is asked for blockedNames, and the first one it blocks is used,
+// with its exact answer as the test. If neither works (the filter can't be
+// reached, or it answers blocked names with a block page address), pi.hole is
+// kept and the check behaves as before.
+func chooseMarker(ctx context.Context, pihole []netip.Addr, timeout time.Duration) marker {
 	isPihole := map[netip.Addr]bool{}
 	for _, a := range pihole {
 		isPihole[a.WithZone("")] = true
 	}
+	byAddr := addrMarker(isPihole)
+	ask := func(name string) *dns.Msg {
+		for _, a := range pihole {
+			if resp, err := queryFilter(ctx, a, name, timeout); err == nil {
+				return resp
+			}
+		}
+		return nil
+	}
+	if resp := ask(probeName); resp == nil || hasAddr(resp, isPihole) {
+		return byAddr
+	}
+	for _, name := range blockedNames {
+		if resp := ask(name); resp != nil && isBlockAnswer(resp) {
+			return matchMarker(name, resp)
+		}
+	}
+	return byAddr
+}
+
+// queryFilter sends one A query to the filter over UDP.
+func queryFilter(ctx context.Context, server netip.Addr, name string, timeout time.Duration) (*dns.Msg, error) {
+	msg := new(dns.Msg)
+	msg.SetQuestion(name, dns.TypeA)
+	c := &dns.Client{Net: "udp", Timeout: timeout}
+	resp, _, err := c.ExchangeContext(ctx, msg, netip.AddrPortFrom(server, filterPort).String())
+	return resp, err
+}
+
+// ProbePlain queries every resolver over UDP and TCP port 53, in parallel.
+// pihole holds Pi-hole's addresses, to recognise a redirected query.
+func ProbePlain(ctx context.Context, resolvers []Resolver, pihole []netip.Addr, timeout time.Duration) []Probe {
+	m := chooseMarker(ctx, pihole, timeout)
 	var jobs []Probe
 	for _, r := range resolvers {
 		jobs = append(jobs, Probe{Resolver: r, Transport: "UDP"}, Probe{Resolver: r, Transport: "TCP"})
 	}
 	return runAll(jobs, func(p *Probe) {
 		msg := new(dns.Msg)
-		msg.SetQuestion(probeName, dns.TypeA)
+		msg.SetQuestion(m.name, dns.TypeA)
 		c := &dns.Client{Net: strings.ToLower(p.Transport), Timeout: timeout}
 		addr := net.JoinHostPort(p.Resolver.Addr.String(), "53")
 		resp, _, err := c.ExchangeContext(ctx, msg, addr)
@@ -103,21 +168,69 @@ func ProbePlain(ctx context.Context, resolvers []Resolver, pihole []netip.Addr, 
 			p.Outcome = classify(err)
 			return
 		}
-		p.Outcome = plainOutcome(resp, isPihole)
+		p.Outcome = plainOutcome(resp, m)
 	})
 }
 
-// plainOutcome judges an answer to probeName. Only an answer with one of
-// Pi-hole's addresses shows a redirect to Pi-hole: some ISPs answer unknown
-// names with the address of their own search page, which still means the
-// public resolver (or the ISP's) was reached.
-func plainOutcome(resp *dns.Msg, isPihole map[netip.Addr]bool) Outcome {
+// plainOutcome judges an answer to the marker query. Only an answer the filter
+// would give shows a redirect: some ISPs answer unknown names with the address
+// of their own search page, which still means the public resolver (or the
+// ISP's) was reached.
+func plainOutcome(resp *dns.Msg, m marker) Outcome {
 	if resp.Rcode == dns.RcodeRefused {
 		return Refused
 	}
-	if resp.Rcode != dns.RcodeSuccess {
-		return Reachable
+	if m.fromFilter(resp) {
+		return Intercepted
 	}
+	return Reachable
+}
+
+// hasAddr reports whether resp is a NOERROR answer holding one of addrs.
+func hasAddr(resp *dns.Msg, addrs map[netip.Addr]bool) bool {
+	if resp.Rcode != dns.RcodeSuccess {
+		return false
+	}
+	for _, a := range answerAddrs(resp) {
+		if addrs[a] {
+			return true
+		}
+	}
+	return false
+}
+
+// isBlockAnswer reports whether resp is how a filter answers a blocked name:
+// NXDOMAIN, NOERROR without addresses, or only unspecified addresses
+// (0.0.0.0, ::).
+func isBlockAnswer(resp *dns.Msg) bool {
+	switch resp.Rcode {
+	case dns.RcodeNameError:
+		return true
+	case dns.RcodeSuccess:
+		for _, a := range answerAddrs(resp) {
+			if !a.IsUnspecified() {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// fingerprint is a response code and its sorted addresses, so two answers can
+// be compared without caring about order or TTLs.
+func fingerprint(resp *dns.Msg) string {
+	var addrs []string
+	for _, a := range answerAddrs(resp) {
+		addrs = append(addrs, a.String())
+	}
+	slices.Sort(addrs)
+	return dns.RcodeToString[resp.Rcode] + " " + strings.Join(addrs, ",")
+}
+
+// answerAddrs returns the A and AAAA addresses in resp's answer section.
+func answerAddrs(resp *dns.Msg) []netip.Addr {
+	var out []netip.Addr
 	for _, rr := range resp.Answer {
 		var ip net.IP
 		switch r := rr.(type) {
@@ -128,11 +241,11 @@ func plainOutcome(resp *dns.Msg, isPihole map[netip.Addr]bool) Outcome {
 		default:
 			continue
 		}
-		if a, ok := netip.AddrFromSlice(ip); ok && isPihole[a.Unmap()] {
-			return Intercepted
+		if a, ok := netip.AddrFromSlice(ip); ok {
+			out = append(out, a.Unmap())
 		}
 	}
-	return Reachable
+	return out
 }
 
 // ProbeTLS opens a TLS connection to every resolver on port 853, in parallel.
