@@ -65,7 +65,7 @@ func TestEvaluatePlain(t *testing.T) {
 			name:        "redirected to Pi-hole",
 			probes:      probes(gg4, "UDP", Intercepted, gg4, "TCP", Intercepted),
 			want:        report.OK,
-			wantDetails: []string{"is redirected to Pi-hole over TCP, UDP"},
+			wantDetails: []string{"is redirected to your DNS filter over TCP, UDP"},
 		},
 		{
 			name:        "one resolver open, another redirected",

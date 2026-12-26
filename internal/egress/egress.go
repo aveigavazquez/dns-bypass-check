@@ -359,7 +359,7 @@ func EvaluatePlain(probes []Probe, onPiholeHost bool) report.Result {
 		res.Fix = "On the router or firewall, block outgoing DNS (UDP and TCP port 53) from every device except Pi-hole, or better, redirect it to Pi-hole with a NAT rule so hardcoded devices keep working. Many ISP routers can't do this; OpenWrt, pfSense/OPNsense, UniFi and MikroTik can."
 	case len(intercepted) > 0:
 		res.Status = report.OK
-		res.Summary = "Queries to public resolvers are redirected to Pi-hole."
+		res.Summary = "Queries to public resolvers are redirected to your DNS filter."
 		res.Details = intercepted
 	case noneTested(probes):
 		res.Status = report.Skipped
@@ -452,7 +452,7 @@ func summarize(probes []Probe) (open, intercepted, refused, noRoute []string) {
 		return out
 	}
 	open = lines(Reachable, "answers", "answer")
-	intercepted = lines(Intercepted, "is redirected to Pi-hole", "are redirected to Pi-hole")
+	intercepted = lines(Intercepted, "is redirected to your DNS filter", "are redirected to your DNS filter")
 	refused = lines(Refused, "answers REFUSED", "answer REFUSED")
 	for k := range byOutcome[NoRoute] {
 		noRoute = appendUnique(noRoute, k.addr.String())

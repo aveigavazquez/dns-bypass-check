@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Check 4 says "redirected to your DNS filter" instead of "to Pi-hole", since
+  it also recognises redirects to other filters.
+
 ## v0.4.1 (2026-12-26)
 
 - Check 4 recognises a redirect to filters other than Pi-hole. When the
