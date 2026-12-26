@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.1 (2026-12-26)
 
 - Check 4 recognises a redirect to filters other than Pi-hole. When the
   filter doesn't answer `pi.hole` with its own address (AdGuard Home, for
