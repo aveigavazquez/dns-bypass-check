@@ -140,7 +140,11 @@ add the others to its network table.
 
 Check 4 asks each public resolver for `pi.hole`, a name only Pi-hole answers
 with an address: an answer with one of Pi-hole's addresses means the network
-redirects port 53 to Pi-hole, which counts as OK. Any other answer, such as an
+redirects port 53 to Pi-hole, which counts as OK. If the filter itself doesn't
+answer `pi.hole` with its own address (AdGuard Home, for one), the resolvers are
+asked for a commonly blocked ad domain instead, the first of three that the
+filter blocks, and only the filter's exact block answer counts as redirected.
+Any other answer, such as an
 ISP that rewrites unknown names to its own search page, means the resolver was
 reached. A resolver this machine has no route to (for
 example IPv6 on an IPv4-only host) is reported as not tested, while an ICMP
