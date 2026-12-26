@@ -1,0 +1,43 @@
+name: Wrong or confusing result
+description: A check says OPEN, WARN or OK and you think it's wrong, or the fix doesn't make sense
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before pasting output, remove anything you'd rather not share: public IPs, hostnames, your ISP's DNS servers. Private addresses such as `192.168.x.x` are fine.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `dns-bypass-check -version` prints
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System it ran on
+      description: OS and architecture, and whether it is the Pi-hole machine
+      placeholder: Raspberry Pi OS 64-bit, on the Pi-hole machine
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Command and output
+      description: The command you ran and everything it printed (`-json` is fine too)
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected instead
+      description: Which check looks wrong, and why
+    validations:
+      required: true
+  - type: textarea
+    id: network
+    attributes:
+      label: Your network
+      description: "Anything that may matter: router model, more than one Pi-hole, another filter such as AdGuard Home, firewall or redirect rules, VPN"
