@@ -20,6 +20,24 @@ way around Pi-hole, and tells you **why** it is open and **how to close it**.
 > Early version: tested on a few home networks so far. Reports of wrong
 > results are very welcome.
 
+## Quick start
+
+On the Pi-hole machine, download the
+[latest release](https://github.com/aveigavazquez/dns-bypass-check/releases/latest)
+for your system (`linux_arm64` on a 64-bit Raspberry Pi OS), then:
+
+```
+tar xzf dns-bypass-check_*_linux_arm64.tar.gz
+cd dns-bypass-check_*_linux_arm64
+sudo ./dns-bypass-check
+```
+
+It only reads, and changes nothing. It also works
+[without `sudo`](#usage), with less certainty in checks 1 to 3. On another
+computer, or if you run more than one Pi-hole, list the addresses of all of
+them: `-pihole 192.168.1.2,fd00::2`. Other systems are under
+[Install](#install).
+
 ## How devices get around Pi-hole
 
 ```mermaid
