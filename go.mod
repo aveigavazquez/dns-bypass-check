@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/insomniacslk/dhcp v0.0.0-20261014062924-c6bb46ad3f3a
-	github.com/mdlayher/ndp v1.1.0
+	github.com/mdlayher/ndp v1.2.0
 	github.com/miekg/dns v1.1.74
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
